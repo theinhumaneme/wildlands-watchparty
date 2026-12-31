@@ -34,11 +34,14 @@ export function Chat({
   /** Whether the newest message is in view. Someone reading older ones isn't pulled away from them. */
   const isAtEnd = useRef(true);
   const [isBehind, setIsBehind] = useState(false);
+  /** One's own message is on its way, and is always shown. */
+  const isSent = useRef(false);
   const toEnd = () => {
     list.current?.scrollTo(0, list.current.scrollHeight);
   };
   useEffect(() => {
-    if (isAtEnd.current) {
+    if (isAtEnd.current || isSent.current) {
+      isSent.current = false;
       toEnd();
     } else {
       setIsBehind(true);
@@ -60,7 +63,7 @@ export function Chat({
     const isAllowed = limit.allows("me");
     setIsTooFast(!isAllowed);
     if (isAllowed) {
-      isAtEnd.current = true;
+      isSent.current = true;
       say(cleaned);
       setText("");
     }

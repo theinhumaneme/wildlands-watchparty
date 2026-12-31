@@ -339,14 +339,18 @@ test("the message field doesn't move, and new messages don't pull anyone away fr
   await say(host, "word ".repeat(150));
   const log = ana.getByRole("log");
   const fromEnd = () => log.evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight);
+  const scrollUp = async () => {
+    await log.evaluate((list) => list.scrollTo(0, 0));
+    await ana.waitForTimeout(100); // The page hears of it a moment later
+  };
   expect(await fromEnd()).toBeLessThan(2);
-  await log.evaluate((list) => list.scrollTo(0, 0));
+  await scrollUp();
   await say(host, "Second");
   expect(await log.evaluate((list) => list.scrollTop)).toBe(0);
   await press(ana, "New messages");
   expect(await fromEnd()).toBeLessThan(2);
   await expect(ana.getByRole("button", { name: "New messages" })).toHaveCount(0);
-  await log.evaluate((list) => list.scrollTo(0, 0));
+  await scrollUp();
   await say(ana, "Third"); // One's own always shows
   await expect.poll(fromEnd).toBeLessThan(2);
 });
