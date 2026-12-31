@@ -59,16 +59,23 @@ and changing hosts is out of scope.
   20 different hosts is the limit.
 - **The server chooses when, not who.** Hosts give it hashes of the tokens of those who may take over. It lets the present
   host hand over at any time, and anyone on that list take over once the host has been gone for 30 seconds.
-- **Someone who was removed is off that list, but keeps their signature.** They could pose as the host only together with
-  whoever controls the server, who could change the code of the page anyway.
+- **Someone who was removed is off that list, but keeps their signature.** If the host lost the server at that moment and
+  never came back, the server would still let them take over. So the host also tells everyone in the room whose keys were
+  removed. They don't accept those as the host, nor someone made the host by them. Then the room is stuck, but safe. A
+  guest who wasn't there for a removal doesn't know of it, and one who missed that somebody was let in again keeps
+  refusing them as the host.
 - **A new host checks their list against the server's.** A guest's copy of who has been let in can be from before someone
   was removed. The server's list of hashes is current, so whoever isn't on it has to ask again.
 - **Ending the room needs the server.** Without its answer within 5 seconds the room goes on and says so. It used to look
   ended while the server still had it.
-- **Connections that never say who they are** are closed after 10 seconds when another one comes, and one place is always
-  left for the host.
+- **Connections that never say who they are** are closed after 10 to 20 seconds, and one place is always left for
+  the host.
 - **Relay credentials** last 6 hours and are only given out while a guest is there. Someone can still open a room and
-  join it themselves to get some. Without accounts that can't be prevented, only made slower.
+  join it themselves to get some. Without accounts that can't be prevented, so all rooms together get 200 a day, and people
+  connect without a relay after that. The number of bytes isn't limited, so set a spending alert before turning relays on.
+- **What one guest can ask of the host is limited**: 128 parts of the film at once over all their connections, 32 batches
+  of fingerprints, and one film channel for each extra connection. Subtitle files can be up to 10 MB, and all subtitles of
+  a film together about 30 million characters.
 - **Taking over goes by who was let in first**, with 3 seconds for each before the next one tries.
 - **Pages tell the server every 10 seconds that they're still there.** The server answers without waking the room. A host
   who hasn't done so for 75 seconds counts as gone. It isn't sooner because browsers slow down hidden pages.
@@ -84,6 +91,10 @@ and changing hosts is out of scope.
   after the test pushed one of them half a second away on purpose. It ended at 31 ms. Real networks weren't tested.
 - **Coming back from being away counts as joining late.** The spec doesn't say. Otherwise everyone would stop whenever
   someone unlocks their phone.
+- **Pausing doesn't make players jump** unless they're more than 0.3 seconds off, or a second when the film only waits for
+  someone. They used to jump after every pause, which made slow computers decode up to ten seconds again and Firefox load
+  the film again. What's left is made up for by the speed once it goes on.
+- **A stall counts after 0.9 seconds**, not half a second, so that one person's hiccup doesn't stop everyone.
 - **A guest who falls far behind jumps only when it can play or has 5 seconds loaded.** Jumping sooner would throw away
   what's loading and make it fall behind again.
 - **A lost connection pauses that guest** and shows "Waiting for the host to come back", since a guest can't tell whether
@@ -108,6 +119,13 @@ and changing hosts is out of scope.
   interval must arrive before playback resumes. With key frames 10 seconds apart at 20 Mbps, that's 25 MB.
 - **Loading goes past its limits for films with rare key frames**, until 10 seconds can be played or 160 MB are waiting.
   Stopping at 30 seconds, or 12 while someone is waited for, left films with longer intervals stuck before the start.
+- **Fixed: a skip could leave everyone waiting for good.** A fragment is finished only when the sound has reached the key
+  frame too, and converted sound comes out a little late. Loading stopped before that, with four seconds ready where five
+  are needed, and nothing was loading any more. Now it stops a second after a key frame, and whoever the film waits for
+  loads as far ahead as usual.
+- **The sound starts up to 0.1 seconds after the key frame.** Its first bit usually comes before the key frame in the file,
+  and getting it meant reading everything back to the key frame before that. In a 1.9 Mbps film that was 3 MB for each
+  skip, and with only 4 MB kept, some was loaded twice. Now 32 MB are kept.
 - **A seek cancels reads** by failing the open ones, since Mediabunny has no way to cancel a read itself.
 
 - **The seek bar stays where it was put** until the film is there, for at most 5 seconds. The film follows the host's
@@ -200,6 +218,8 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
 `test/e2e/bench.spec.ts` measures the app, and its first lines say how to run it. On the build machine:
 
 - **Fixed: the first page downloaded everything for playing films**, 227 kB. Now it's 73 kB, and the rest follows right after.
+- **While the film stands still the room is saved every 5 minutes**, not every 5 seconds. Anything that changes is still
+  saved at once.
 - **Fixed: the blur of the glow** was about a third of the graphics work while a film plays. Now it can't be measured.
 - **Fine as they are:** a film starts in 0.2–0.3 seconds, also with converted sound. Playing keeps the page's main thread 1–4%
   busy, for a host with nine guests too. A 36 Mbps film goes to one guest at about 350 Mbps. Subtitles in an 800 MB film are
@@ -207,8 +227,8 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
 - **Looked at and left alone.** Saving the room every 5 seconds takes too little
   time to measure in it. On the first page the player is loaded once someone starts using the page, and on an invitation
   right away.
-- **Relay credentials are reused for an hour** in each room, and if they can't be had within 5 seconds people connect
-  without. Only tested without a relay, since there is none set up.
+- **Relay credentials are reused for an hour** in each room, and if they can't be had within 2 seconds people connect
+  without. The host's page asks for them as soon as someone wants to join. Only tested without a relay, since there is none set up.
 
 ## Long distances
 
@@ -216,7 +236,8 @@ Friends in India saw the timeline move while the film kept loading. `test/e2e/fa
 one computer: 250 ms there and back, and lost packets. Browsers slow a connection down for every lost packet, and the longer
 the way, the longer it takes to recover. At 1% loss, one connection carried 0.2–0.6 Mbps, and a film needs 2 or more.
 
-- **Guests more than 50 ms away open up to 16 extra connections to the host**, for the film only. It comes in parts of
+- **Guests more than 25 ms away open 4 to 16 extra connections to the host**, for the film only, and all guests together
+  at most 64. Some are closed again when others join or the distance gets shorter. It comes in parts of
   16 KB over all of them, and a part that takes too long is asked for again over another. Several data channels in one
   connection wouldn't help, because they slow down together. Nearby guests use one connection, as before.
 - **They drop a helper who takes over 3 seconds for a piece**, and get it from the host. This costs the host more upload.
@@ -245,6 +266,17 @@ setting up the extra ones waited for film and for all of the film's subtitles. N
 | 250 ms, 0.5% | 21 s | 2.6 s | 6.7 s |
 | 250 ms, 2% | not measured | 3.1 s | 10.4 s |
 
+**Skips far away could hang too.** With the owner's film, 10 seconds between key frames and converted sound, everyone was
+still waiting 25 seconds after most skips. Now, until everyone plays on:
+
+| There and back, packets lost, speed | Before | Now |
+|---|---|---|
+| 30 ms, 0.2%, 50 Mbps | not within 25 s | 0.3–3.2 s |
+| 250 ms, 1%, 100 Mbps | not within 25 s | 9.6–12.7 s |
+
+- **A part that nobody answers for 10 seconds is asked for again**, also when there's only one connection. Silent
+  connections used to look like the fastest, because their speed was still unknown.
+
 All of this is simulated. It hasn't been tried between real continents yet.
 
 ## Reused code
@@ -259,7 +291,10 @@ All of this is simulated. It hasn't been tried between real continents yet.
 - **Guests are tested in Chrome, and one test has a guest in Firefox.** The build machine's VPN stops two pages on it from
   connecting to each other. Chrome gets around that when granted microphone permission, because it then offers every
   network interface. The microphone is never opened, and the test browser has a fake one. Firefox has settings that do
-  the same. WebKit has no way around it, so there only the player is tested, on the host's side.
+  the same. WebKit has no way around it, so there only the player is tested, on the host's side. By hand, with the
+  addresses replaced, a guest in WebKit also played a film in sync.
+- **Safari may refuse to start even a silent clip**, with auto-play off or on an iPhone that saves power. The codec test took
+  that for a film it can't play. Now such a clip counts as untested, and the film starts with a click. A test imitates this.
 
 ## Dependencies
 

@@ -228,7 +228,7 @@ has let them in. The relay passes on encrypted data that it can't read.
 
 ## Good to know
 
-- **Not tried yet:** real phones, Safari as a guest, passing the film on between separate homes, and the relay. Long distances
+- **Not tried yet:** real phones, the Safari app itself (only its engine), passing the film on between separate homes, and the relay. Long distances
   have only been simulated: 250 ms there and back, with up to 2% of packets lost.
 - **Upload speed is the ceiling.** If everyone gets the film straight from the host, then
   with 50 mbps, a two-hour film can be about 36 GB for one friend, 18 GB for two, 12 GB for three, 9 GB for four or 4 GB for
