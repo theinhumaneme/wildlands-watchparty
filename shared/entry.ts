@@ -37,8 +37,10 @@ export type FromHost =
   /** The host is about to connect. Only sent to approved guests, because it can carry relay credentials. */
   | { kind: "connect"; conn: number; iceServers: IceServer[] }
   | Signal
-  /** Removed by the host, or replaced by the same guest in another tab. */
-  | { kind: "closed"; reason: "removed" | "replaced" };
+  | { kind: "closed"; reason: ClosedReason };
+
+/** Removed by the host, replaced by the same guest in another tab, or the host ended the room for everyone. */
+export type ClosedReason = "removed" | "replaced" | "ended";
 
 const nonce = string(43, 16);
 const line = string(1000);
@@ -76,7 +78,7 @@ export const isFromHost: Check<FromHost> = either(
     ),
   }),
   isSignal,
-  object({ kind: literal("closed"), reason: literal("removed", "replaced") }),
+  object({ kind: literal("closed"), reason: literal("removed", "replaced", "ended") }),
 );
 
 /** A name without the spaces, control and direction characters that could make it look like something else. */

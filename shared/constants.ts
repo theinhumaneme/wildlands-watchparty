@@ -1,7 +1,17 @@
 /** Skip and rewind buttons, in seconds. */
 export const SKIP_STEP = 10;
-/** Above this distance from the room's position, in seconds, jump instead of adjusting. */
+/** Quick repeated skips within this time, in milliseconds, become one action. */
+export const SKIP_MERGE = 300;
+/** Closer than this to the room's position, in seconds, is close enough. */
+export const DRIFT_IGNORE = 0.08;
+/** Above this distance from the room's position, in seconds, jump. Between the two, change speed. */
 export const DRIFT_JUMP = 1;
+/** Largest change of speed. */
+export const DRIFT_SPEED = 0.05;
+/** How long a stall lasts before it's reported, in milliseconds. */
+export const STALL_DELAY = 500;
+/** Film loaded ahead before someone is ready again, in seconds. */
+export const RESUME_BUFFER = 5;
 /** Film loaded ahead of the playhead: whichever limit is reached first. */
 export const BUFFER_AHEAD_SECONDS = 30;
 export const BUFFER_AHEAD_BYTES = 80 * 1024 * 1024;
@@ -26,6 +36,12 @@ export const NAME_MAX = 40;
 export const DENIED_WAIT = 60_000;
 /** How long a connection may be interrupted before the host starts a new one, in milliseconds. */
 export const DISCONNECTED_LIMIT = 5000;
+
+/** How long a new connection may take before it's given up on, in milliseconds. */
+export const CONNECT_LIMIT = 20_000;
+/** How often the host saves the room, in milliseconds, and how long a saved room can be picked up again. */
+export const SAVE_INTERVAL = 5000;
+export const SAVED_ROOM_LIFETIME = 24 * 60 * 60 * 1000;
 
 /** Room server limits. */
 export const SERVER_MAX_SOCKETS = 20;

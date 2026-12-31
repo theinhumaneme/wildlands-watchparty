@@ -42,12 +42,12 @@ const isFilmRequest: Check<FilmRequest> = either(
 export const parseFilmRequest = (data: unknown): FilmRequest | null => parseJson(data, isFilmRequest, 1000);
 
 /** Answers one guest's film requests from the host's file, in the order they arrive. */
-export function serveFilm(channel: RTCDataChannel, filmId: string, file: Blob): void {
+export function serveFilm(channel: RTCDataChannel, current: () => { filmId: string; file: Blob }): void {
   const open = new Set<number>();
   let queue = Promise.resolve();
   channel.bufferedAmountLowThreshold = FILM_LOW_WATER;
 
-  const reply = async ({ r, start, end }: { r: number; start: number; end: number }) => {
+  const reply = async ({ r, file, start, end }: { r: number; file: Blob; start: number; end: number }) => {
     const wanted = () => open.has(r) && channel.readyState === "open";
     for (let position = start; position < end && wanted(); position += DISK_READ) {
       const blockEnd = Math.min(position + DISK_READ, end);
@@ -74,6 +74,7 @@ export function serveFilm(channel: RTCDataChannel, filmId: string, file: Blob): 
       return;
     }
     const { r, start } = request;
+    const { filmId, file } = current();
     const end = Math.min(request.end, start + FILM_MAX_REQUEST, file.size);
     if (request.film !== filmId || start >= end || open.size >= FILM_MAX_OPEN || open.has(r)) {
       channel.send(frame(r, FLAG_ERROR));
@@ -81,7 +82,7 @@ export function serveFilm(channel: RTCDataChannel, filmId: string, file: Blob): 
     }
     open.add(r);
     queue = queue
-      .then(() => reply({ r, start, end }))
+      .then(() => reply({ r, file, start, end }))
       .catch((error: unknown) => {
         console.error("[film] could not read the file", error);
         if (channel.readyState === "open") {

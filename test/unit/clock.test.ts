@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { RoomState } from "../../shared/control";
-import { applyAction, HostClock, positionAt } from "../../src/room/clock";
+import { HostClock, positionAt } from "../../src/room/clock";
 
-const paused: RoomState = { rev: 1, filmId: "f", running: false, position: 10, hostTime: 1000 };
+const paused: RoomState = { rev: 1, filmId: "f", wantPlaying: false, waitingFor: [], running: false, position: 10, hostTime: 1000 };
 const running = { ...paused, running: true };
 
 describe("positionAt", () => {
@@ -13,22 +13,6 @@ describe("positionAt", () => {
 
   it("stays within the film", () => {
     expect(positionAt(running, 1_000_000, 100)).toBe(100);
-  });
-});
-
-describe("applyAction", () => {
-  it("keeps the position when pausing", () => {
-    expect(applyAction(running, { kind: "pause" }, 3000, 100)).toEqual({
-      ...paused,
-      rev: 2,
-      position: 12,
-      hostTime: 3000,
-    });
-  });
-
-  it("does not start or stop the film when seeking", () => {
-    expect(applyAction(running, { kind: "seek", position: 50 }, 3000, 100)).toMatchObject({ running: true, position: 50 });
-    expect(applyAction(paused, { kind: "seek", position: -5 }, 3000, 100)).toMatchObject({ running: false, position: 0 });
   });
 });
 

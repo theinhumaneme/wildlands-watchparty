@@ -52,5 +52,8 @@ ff -i "$out/h264-aac.mp4" -f lavfi -i "aevalsrc='$low|$low':s=48000:d=$seconds" 
   -metadata:s:a:0 language=eng -metadata:s:a:1 language=jpn \
   -metadata:s:s:0 language=eng -metadata:s:s:1 language=jpn "$out/h264-two-audio-subs.mkv" &
 
+# 12 minutes, for checking that everyone stays together
+ff -stream_loop 5 -i "$out/h264-aac.mkv" -c copy "$out/long.mkv" &
+
 for job in $(jobs -p); do wait "$job"; done
 ls -lh "$out"

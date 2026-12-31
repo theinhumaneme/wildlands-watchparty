@@ -26,12 +26,13 @@ export function People({ status: { members, you }, remove }: { status: Status; r
     <section aria-labelledby="people">
       <h2 id="people">In the room</h2>
       <ul className="people">
-        {members.map(({ id, name }) => (
+        {members.map(({ id, name, status }) => (
           <li key={id}>
             <span>
               <bdi>{name}</bdi>
               {id === HOST_ID && " (host)"}
               {id === you && " (you)"}
+              {status !== "ready" && <em> {status}</em>}
             </span>
             {remove && id !== you && (
               <button aria-label={`Remove ${name}`} onClick={() => remove(id)}>

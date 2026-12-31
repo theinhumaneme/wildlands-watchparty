@@ -3,11 +3,10 @@
 Watch a video file from your computer in sync with friends, straight from browser to browser. The full plan is in
 [SPEC.md](SPEC.md), and choices made along the way are in [DECISIONS.md](DECISIONS.md).
 
-**Status: milestone 2.** Up to four guests watch in sync. Each one asks to join and the host lets them in. Setup messages
-are end-to-end encrypted, so the server can't read names, the film's title or connection details. Waiting for slow
-guests, carrying on after the host refreshes, subtitles, audio tracks, stats and chat are still to come.
-
-For now the room ends when the host refreshes or closes the tab.
+**Status: milestone 3.** Up to four guests watch in sync. Each one asks to join and the host lets them in. Setup messages
+are end-to-end encrypted, so the server can't read names, the film's title or connection details. The film waits for
+anyone it's loading for, and the host can refresh, pick the file again and carry on. Subtitles, audio tracks, stats and
+chat are still to come.
 
 ## Run it on this computer
 
@@ -44,6 +43,12 @@ npm test
 
 ```bash
 npm run test:e2e
+```
+
+One test checks that five people stay together, for 40 seconds. For ten minutes:
+
+```bash
+TOGETHER_SECONDS=600 npm run test:e2e -- --project=chrome -g "five people"
 ```
 
 The memory test is skipped unless its 5 GB film exists: `npm run fixtures -- --large`.

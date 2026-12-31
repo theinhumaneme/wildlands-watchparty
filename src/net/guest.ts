@@ -7,9 +7,9 @@ import { deriveSignalingKey, type LinkSecrets } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
 import { guestKeysFor } from "../crypto/store";
 import { FilmPlayer } from "../media/player";
-import { HostClock } from "../room/clock";
+import { HostClock, positionAt } from "../room/clock";
 import { Entry } from "../room/entry";
-import { follow, FOLLOW_INTERVAL } from "../room/follow";
+import { Follower, FOLLOW_INTERVAL } from "../room/follow";
 import { FilmReader } from "./film";
 import { Peer } from "./peer";
 import { Signaling } from "./signaling";
@@ -18,6 +18,25 @@ import { errorText, type GuestSession, type OnStatus } from "./status";
 const PINGS_ON_JOIN = 5;
 const PING_INTERVAL = 10_000;
 const REPEAT_REQUEST_INTERVAL = 15_000;
+/** How long to let the host replace a lost connection by itself before asking to come back, in milliseconds. */
+const ASK_AFTER_LOSS = 3000;
+
+interface Connection {
+  number: number;
+  peer: Peer;
+  control?: RTCDataChannel;
+  /** The host's clock starts over when its page is refreshed, so every connection measures it anew. */
+  clock: HostClock;
+  filmChannel: PromiseWithResolvers<RTCDataChannel>;
+}
+
+/** What to play right now, and how. Stays in place while a lost connection is being replaced. */
+interface Showing {
+  film: Film;
+  reader: FilmReader;
+  player: FilmPlayer;
+  isStarted: boolean;
+}
 
 /** Asks to join a room, and once let in plays the film the host sends. */
 export async function joinRoom(
@@ -28,12 +47,11 @@ export async function joinRoom(
   onStatus: OnStatus,
 ): Promise<GuestSession> {
   const entry = new Entry(name, () => Date.now());
-  const clock = new HostClock();
-  let connection: { number: number; peer: Peer; control?: RTCDataChannel } | undefined;
-  let film: Film | undefined;
+  let connection: Connection | undefined;
   let state: RoomState | undefined;
-  let reader: FilmReader | undefined;
-  let player: FilmPlayer | undefined;
+  let showing: Showing | undefined;
+  let isHostGone = false;
+  let askSoon: ReturnType<typeof setTimeout> | undefined;
 
   const fail = (error: unknown) => onStatus({ message: errorText(error), error: true });
   const sendToHost = (message: FromGuest) => signaling.sendTo(HOST_ID, message);
@@ -43,9 +61,19 @@ export async function joinRoom(
     }
   };
   const ping = () => send({ t: "ping", sentAt: performance.now() });
+
+  const reportStatus = () => {
+    if (showing) {
+      send({ t: "status", film: showing.film.filmId, status: follower.status });
+    }
+  };
+  const follower = new Follower(video, reportStatus);
   const followNow = () => {
-    if (state && player?.duration) {
-      follow(video, state, clock.hostNow(performance.now()), player.duration);
+    if (isHostGone) {
+      video.pause();
+    } else if (state && connection?.clock.isSet && showing?.isStarted && state.filmId === showing.film.filmId) {
+      const now = performance.now();
+      follower.tick(state, now, connection.clock.hostNow(now), showing.player.duration, document.hidden);
     }
   };
   const timers = [
@@ -57,38 +85,68 @@ export async function joinRoom(
   const ask = () => {
     const request = entry.ask();
     if (request) {
-      onStatus({ entry: entry.state, message: undefined, error: false });
+      // Keep saying why the last try failed while trying again
+      onStatus({ entry: entry.state, ...(!isHostGone && { message: undefined, error: false }) });
       sendToHost(request);
     }
   };
 
-  const leave = () => {
-    connection?.peer.close();
+  const setHostGone = (isGone: boolean) => {
+    isHostGone = isGone;
+    onStatus({ isHostGone });
+    followNow();
+  };
+
+  /** The connection to the host is gone. Holds the film where it is until there's a new one. */
+  const lost = (ended: Connection) => {
+    if (connection !== ended) {
+      return;
+    }
+    ended.peer.close();
     connection = undefined;
-    player?.stop();
-    film = state = reader = player = undefined;
+    setHostGone(true);
+    clearTimeout(askSoon);
+    askSoon = setTimeout(() => isHostGone && !connection && entry.asksAgain && ask(), ASK_AFTER_LOSS);
+  };
+
+  const leave = () => {
+    clearTimeout(askSoon);
+    connection?.peer.close();
+    showing?.player.stop();
+    connection = state = showing = undefined;
+    isHostGone = false;
     onStatus({
       entry: entry.state,
+      isHostGone,
       film: undefined,
       duration: undefined,
       members: undefined,
+      notice: undefined,
       message: undefined,
       error: false,
     });
   };
 
-  const startFilm = async (channel: RTCDataChannel, next: Film) => {
-    if (reader && film?.filmId === next.filmId) {
-      reader.attach(channel); // Reconnected: carry on with what's already loaded
+  const setState = (next: RoomState) => {
+    state = next;
+    onStatus({ wantPlaying: state.wantPlaying, waitingFor: state.waitingFor });
+    followNow();
+  };
+
+  const showFilm = async (channel: RTCDataChannel, { clock }: Connection, film: Film) => {
+    if (showing?.film.filmId === film.filmId) {
+      showing.reader.attach(channel); // Reconnected: carry on with what's already loaded
+      reportStatus();
       return;
     }
-    film = next;
-    const source = (reader = new FilmReader(next.filmId, next.size));
-    source.attach(channel);
-    player = new FilmPlayer({
+    showing?.player.stop();
+    follower.reset();
+    const reader = new FilmReader(film.filmId, film.size);
+    reader.attach(channel);
+    const player = new FilmPlayer({
       source: new CustomSource({
-        getSize: () => source.size,
-        read: (start, end) => source.read(start, end),
+        getSize: () => reader.size,
+        read: (start, end) => reader.read(start, end),
         prefetchProfile: "network",
         handleUnhandledError: (error) => {
           // A canceled read has already been dealt with by whoever canceled it
@@ -98,12 +156,29 @@ export async function joinRoom(
         },
       }),
       video,
-      cancelReads: () => source.cancelAll(),
+      cancelReads: () => reader.cancelAll(),
       onError: fail,
     });
-    await player.start();
-    onStatus({ film, duration: player.duration, convertedAudio: player.convertedAudio });
-    followNow();
+    const next = (showing = { film, reader, player, isStarted: false } as Showing);
+    try {
+      await player.check();
+      if (showing !== next) {
+        return; // The film was changed again in the meantime
+      }
+      // Start loading from where the room is, instead of from the beginning
+      const now = performance.now();
+      await player.start(state && clock.isSet ? positionAt(state, clock.hostNow(now), player.duration) : 0);
+    } catch (error) {
+      if (showing === next) {
+        fail(error);
+      }
+      return;
+    }
+    if (showing === next) {
+      next.isStarted = true;
+      onStatus({ film, duration: player.duration, convertedAudio: player.convertedAudio });
+      followNow();
+    }
   };
 
   const connect = (number: number, iceServers: RTCIceServer[]) => {
@@ -114,39 +189,56 @@ export async function joinRoom(
     const peer = new Peer(
       iceServers,
       (signal) => sendToHost({ kind: "signal", conn: number, signal }),
-      () => fail("Couldn't connect to the host. Trying again. This network may need a relay."),
+      () => {
+        if (!current.control) {
+          fail("Couldn't connect to the host. Trying again. This network may need a relay.");
+        }
+        lost(current);
+      },
     );
-    const current = (connection = { number, peer } as NonNullable<typeof connection>);
-    const channels = { control: openChannel(), film: openChannel() };
+    const current: Connection = {
+      number,
+      peer,
+      clock: new HostClock(),
+      filmChannel: Promise.withResolvers<RTCDataChannel>(),
+    };
+    connection = current;
     peer.pc.ondatachannel = ({ channel }) => {
       if (channel.label === "control") {
         current.control = channel;
-        channel.onmessage = ({ data }) => receive(data, channels.film.opened);
-        whenOpen(channel, channels.control.resolve);
+        channel.onmessage = ({ data }) => connection === current && receive(data, current);
+        channel.onclose = () => lost(current);
+        whenOpen(channel, () => {
+          for (let i = 0; i < PINGS_ON_JOIN; i++) {
+            ping();
+          }
+        });
       } else if (channel.label === "film") {
-        whenOpen(channel, channels.film.resolve);
+        whenOpen(channel, current.filmChannel.resolve);
       }
     };
-    void channels.control.opened.then(() => {
-      onStatus({ message: undefined, error: false });
-      for (let i = 0; i < PINGS_ON_JOIN; i++) {
-        ping();
-      }
-    });
   };
 
-  const receive = (data: unknown, filmChannel: Promise<RTCDataChannel>) => {
+  const receive = (data: unknown, from: Connection) => {
     const message = parseJson(data, isToGuest);
-    if (message?.t === "pong") {
-      clock.addPing(message.sentAt, message.hostTime, performance.now());
-    } else if (message?.t === "members") {
-      onStatus({ members: message.members, you: message.you });
-    } else if (message?.t === "film") {
-      filmChannel.then((channel) => startFilm(channel, message.film)).catch(fail);
-    } else if (message && (!state || message.state.rev > state.rev)) {
-      state = message.state;
-      onStatus({ running: state.running });
-      followNow();
+    switch (message?.t) {
+      case "pong":
+        from.clock.addPing(message.sentAt, message.hostTime, performance.now());
+        return followNow();
+      case "welcome":
+        onStatus({ you: message.you, members: message.members, message: undefined, error: false });
+        setHostGone(false);
+        setState(message.state);
+        return void from.filmChannel.promise.then((channel) => showFilm(channel, from, message.film));
+      case "members":
+        return onStatus({ members: message.members });
+      case "notice":
+        return onStatus({ notice: message.notice });
+      case "film":
+        setState(message.state);
+        return void from.filmChannel.promise.then((channel) => showFilm(channel, from, message.film));
+      case "state":
+        return !state || message.state.rev > state.rev ? setState(message.state) : undefined;
     }
   };
 
@@ -155,7 +247,7 @@ export async function joinRoom(
   const signaling = new Signaling(roomId, { t: "guest" }, sealer, {
     // The server gave us a new ID, or the host is back: either way the host needs to hear from us again
     onReady: () => entry.asksAgain && ask(),
-    onHostOnline: () => entry.state.at === "waiting" && ask(),
+    onHostOnline: () => (entry.state.at === "waiting" || (isHostGone && entry.asksAgain)) && ask(),
     onSealed: (_from, { body }) => {
       const message = parseJson(body, isFromHost);
       switch (message?.kind) {
@@ -179,19 +271,16 @@ export async function joinRoom(
   return {
     askAgain: ask,
     act: (action) => send({ t: "action", action }),
+    keepPlaying: () => send({ t: "keep-playing" }),
     resume: followNow,
     close: () => {
       timers.forEach(clearInterval);
+      clearTimeout(askSoon);
       signaling.close();
       connection?.peer.close();
-      player?.stop();
+      showing?.player.stop();
     },
   };
-}
-
-function openChannel() {
-  const { promise, resolve } = Promise.withResolvers<RTCDataChannel>();
-  return { opened: promise, resolve };
 }
 
 function whenOpen(channel: RTCDataChannel, action: (channel: RTCDataChannel) => void): void {

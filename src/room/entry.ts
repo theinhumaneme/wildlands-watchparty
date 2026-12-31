@@ -1,14 +1,13 @@
 import { randomId } from "../../shared/bytes";
 import { DENIED_WAIT } from "../../shared/constants";
-import type { Decision, JoinRequest } from "../../shared/entry";
+import type { ClosedReason, Decision, JoinRequest } from "../../shared/entry";
 
 export type EntryState =
   | { at: "waiting" }
   | { at: "approved" }
   | { at: "denied"; retryAt: number }
   | { at: "full" }
-  | { at: "removed" }
-  | { at: "replaced" };
+  | { at: ClosedReason };
 
 /** A guest's side of getting into the room. */
 export class Entry {
@@ -50,7 +49,7 @@ export class Entry {
     return true;
   }
 
-  close(reason: "removed" | "replaced"): void {
+  close(reason: ClosedReason): void {
     this.state = { at: reason };
   }
 }

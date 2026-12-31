@@ -2,7 +2,7 @@
  * Adapted from howardchung/watchparty, src/utils/webrtcPeer.ts (MIT).
  * See licenses/howardchung-watchparty.txt.
  */
-import { DISCONNECTED_LIMIT } from "../../shared/constants";
+import { CONNECT_LIMIT, DISCONNECTED_LIMIT } from "../../shared/constants";
 import type { PeerSignal } from "../../shared/entry";
 
 /**
@@ -13,12 +13,13 @@ export class Peer {
   readonly pc: RTCPeerConnection;
   private queue: Promise<void> = Promise.resolve();
   private pendingIce: RTCIceCandidateInit[] = [];
-  private interrupted?: ReturnType<typeof setTimeout>;
+  /** Runs out when connecting takes too long, or an interruption lasts too long. */
+  private deadline: ReturnType<typeof setTimeout>;
 
   constructor(
     iceServers: RTCIceServer[],
     private readonly sendSignal: (signal: PeerSignal) => void,
-    /** The connection failed, or was interrupted for too long. */
+    /** The connection failed, took too long, or was interrupted for too long. */
     onFailed: () => void,
   ) {
     this.pc = new RTCPeerConnection({ iceServers });
@@ -27,12 +28,17 @@ export class Peer {
         this.sendSignal({ ice: candidate.toJSON() as PeerSignal["ice"] });
       }
     };
+    this.deadline = setTimeout(onFailed, CONNECT_LIMIT);
     this.pc.onconnectionstatechange = () => {
-      clearTimeout(this.interrupted);
-      if (this.pc.connectionState === "failed") {
+      const state = this.pc.connectionState;
+      if (state === "connecting") {
+        return; // The deadline still counts
+      }
+      clearTimeout(this.deadline);
+      if (state === "failed") {
         onFailed();
-      } else if (this.pc.connectionState === "disconnected") {
-        this.interrupted = setTimeout(onFailed, DISCONNECTED_LIMIT);
+      } else if (state === "disconnected") {
+        this.deadline = setTimeout(onFailed, DISCONNECTED_LIMIT);
       }
     };
   }
@@ -67,7 +73,7 @@ export class Peer {
   }
 
   close(): void {
-    clearTimeout(this.interrupted);
+    clearTimeout(this.deadline);
     this.pc.close();
   }
 

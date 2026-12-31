@@ -36,11 +36,14 @@ export function Guest({ roomId, secrets }: { roomId: string; secrets: LinkSecret
   );
 }
 
-function entryText({ entry, film }: Status): string | undefined {
+function entryText({ entry, film, isHostGone }: Status): string | undefined {
+  if (isHostGone) {
+    return "Waiting for the host to come back";
+  }
   switch (entry?.at) {
     case undefined:
     case "waiting":
-      return "Waiting for the host to let you in";
+      return film ? undefined : "Waiting for the host to let you in";
     case "approved":
       return film ? undefined : "You're in. Connecting to the host.";
     case "denied":
@@ -51,6 +54,8 @@ function entryText({ entry, film }: Status): string | undefined {
       return "The host removed you from the room.";
     case "replaced":
       return "You're watching in another tab.";
+    case "ended":
+      return "The host ended the room.";
     case "not-found":
       return "This room doesn't exist or has ended. Ask the host for a new link.";
   }

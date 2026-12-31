@@ -39,11 +39,11 @@ ul {
   padding: 0;
   list-style: none;
 }
-.requests {
+.over-film {
   position: absolute;
   inset: 0.75rem 0.75rem auto;
 }
-.requests li,
+.card,
 .people li,
 .link,
 form {
@@ -53,14 +53,15 @@ form {
   gap: 0.5rem;
   margin-bottom: 0.5rem;
 }
-.requests li {
+.card {
   width: fit-content;
+  margin-top: 0;
   max-width: 100%;
   box-sizing: border-box;
   padding: 0.5rem 0.75rem;
   background: #222e;
 }
-.requests span,
+.card span,
 .people span {
   overflow-wrap: anywhere;
   min-width: 0;
@@ -68,6 +69,13 @@ form {
 .link input {
   flex: 1 1 12rem;
   min-width: 0;
+}
+.notice {
+  min-height: 1.5em;
+}
+.saved {
+  border-bottom: 1px solid #444;
+  margin-bottom: 1rem;
 }
 h2 {
   font-size: 1rem;

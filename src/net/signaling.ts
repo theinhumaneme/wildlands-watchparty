@@ -55,6 +55,11 @@ export class Signaling {
     });
   }
 
+  /** Resolves once everything sent so far has been handed to the browser. */
+  async flush(): Promise<void> {
+    await this.outgoing;
+  }
+
   close(): void {
     this.stopped = true;
     this.socket?.close();

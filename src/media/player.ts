@@ -51,7 +51,6 @@ declare global {
 export interface FilmPlayerOptions {
   source: Source;
   video: HTMLVideoElement;
-  startTime?: number;
   /** Drops reads still in progress. Called when a seek makes them useless. */
   cancelReads?: () => void;
   /** Called if playback breaks after `start` has resolved. */
@@ -84,6 +83,7 @@ export class FilmPlayer {
   private videoTrack!: InputVideoTrack;
   private audio: AudioPlan | null = null;
   private filmDuration = 0;
+  private mime = "";
 
   /** Goes up on every restart. Work that belongs to an older run stops as soon as it notices. */
   private run = 0;
@@ -115,7 +115,8 @@ export class FilmPlayer {
     return this.filmDuration;
   }
 
-  async start(): Promise<void> {
+  /** Makes sure this film can play here, without touching the video element yet. */
+  async check(): Promise<void> {
     const videoTrack = await this.input.getPrimaryVideoTrack();
     if (videoTrack?.codec !== "avc" && videoTrack?.codec !== "hevc") {
       throw new Error("This file's video isn't H.264 or HEVC, so browsers can't play it.");
@@ -126,15 +127,22 @@ export class FilmPlayer {
       (await this.input.getDurationFromMetadata()) ?? (await this.input.computeDuration());
 
     const videoCodec = await videoTrack.getCodecParameterString();
-    const mime = `video/mp4; codecs="${[videoCodec, this.audio?.mime].filter(Boolean).join(",")}"`;
-    await this.openMediaSource(mime);
+    this.mime = `video/mp4; codecs="${[videoCodec, this.audio?.mime].filter(Boolean).join(",")}"`;
+    if (!mediaSourceType()?.isTypeSupported(this.mime)) {
+      throw new Error(`This browser can't play this film's format (${this.mime}). Try the latest Chrome or Safari.`);
+    }
+  }
+
+  /** Loads the film into the video element, after `check`. */
+  async start(startTime = 0): Promise<void> {
+    await this.openMediaSource();
     this.video.addEventListener("seeking", this.onSeeking);
     this.video.addEventListener("waiting", this.onWaiting);
-    const startTime = Math.min(this.options.startTime ?? 0, this.filmDuration);
-    if (startTime > 0) {
-      this.video.currentTime = startTime;
+    const time = Math.min(startTime, this.filmDuration);
+    if (time > 0) {
+      this.video.currentTime = time;
     }
-    this.restart(startTime);
+    this.restart(time);
   }
 
   stop(): void {
@@ -149,19 +157,12 @@ export class FilmPlayer {
     }
   }
 
-  private async openMediaSource(mime: string): Promise<void> {
+  private async openMediaSource(): Promise<void> {
     // iPhone has only ManagedMediaSource, which refuses to open while AirPlay is possible
-    const Implementation = window.MediaSource ?? window.ManagedMediaSource;
-    if (!Implementation) {
-      throw new Error("This browser can't play films here. Try the latest Chrome or Safari.");
-    }
     if (!window.MediaSource) {
       this.video.disableRemotePlayback = true;
     }
-    if (!Implementation.isTypeSupported(mime)) {
-      throw new Error(`This browser can't play this film's format (${mime}).`);
-    }
-    this.mediaSource = new Implementation();
+    this.mediaSource = new (mediaSourceType()!)();
     this.objectUrl = URL.createObjectURL(this.mediaSource);
     const opened = new Promise((resolve) =>
       this.mediaSource.addEventListener("sourceopen", resolve, { once: true }),
@@ -169,7 +170,7 @@ export class FilmPlayer {
     this.video.src = this.objectUrl;
     await opened;
     this.mediaSource.duration = this.filmDuration;
-    this.sourceBuffer = this.mediaSource.addSourceBuffer(mime);
+    this.sourceBuffer = this.mediaSource.addSourceBuffer(this.mime);
   }
 
   /** Picks the first audio track this browser can play, copying it if possible. */
@@ -392,8 +393,10 @@ export class FilmPlayer {
   }
 }
 
+const mediaSourceType = () => window.MediaSource ?? window.ManagedMediaSource;
+
 async function planTrack(track: InputAudioTrack): Promise<AudioPlan | null> {
-  const Implementation = window.MediaSource ?? window.ManagedMediaSource;
+  const Implementation = mediaSourceType();
   const mime = await track.getCodecParameterString();
   const fitsMp4 = track.codec !== null && new Mp4OutputFormat().getSupportedCodecs().includes(track.codec);
   if (mime && fitsMp4 && Implementation?.isTypeSupported(`audio/mp4; codecs="${mime}"`)) {

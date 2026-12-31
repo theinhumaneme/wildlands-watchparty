@@ -57,7 +57,7 @@ export async function openFilm(page: Page, file: string, name = "Hana"): Promise
   await page.goto("/");
   await expect(page.getByLabel("MP4 or MKV file")).toBeDisabled(); // Everyone needs a name, the host too
   await page.getByRole("textbox", { name: "Your name" }).fill(name);
-  await page.locator("input[type=file]").setInputFiles(fixture(file));
+  await page.getByLabel("MP4 or MKV file").setInputFiles(fixture(file));
   return page.getByLabel("Link for your friends").inputValue({ timeout: 20_000 });
 }
 

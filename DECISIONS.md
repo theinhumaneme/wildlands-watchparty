@@ -21,7 +21,6 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 
 - **`seq` starts from the clock**, not 0, and so do connection numbers. They keep going up after a refresh without having
   to be stored.
-- **The host's key lives only in memory** until milestone 3, which saves it so the host can carry on after a refresh.
 - **Guests repeat an unanswered request every 15 seconds.** The spec has the host ignore someone for 60 seconds after
   turning them away. Without repeating, a guest who refreshed in that time would wait forever.
 - **One place per guest key.** Opening the link in a second tab moves the guest there, and the first tab says so.
@@ -32,6 +31,23 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   dependency.
 - **Security headers for pages come from `public/_headers`**, not `worker/index.ts`, because Cloudflare serves the page
   files without running the Worker.
+
+## Staying together
+
+- **Coming back from being away counts as joining late.** The spec doesn't say. Otherwise everyone would stop whenever
+  someone unlocks their phone.
+- **A guest who falls far behind jumps only when it can play or has 5 seconds loaded.** Jumping sooner would throw away
+  what's loading and make it fall behind again.
+- **A lost connection pauses that guest** and shows "Waiting for the host to come back", since a guest can't tell whether
+  the host is gone or only the connection. The others play on.
+- **The host's position can be up to 5 seconds old after a refresh**, because that's how often it's saved.
+- **Each room is saved separately**, and the start page offers the most recent one.
+- **A host's browser saves the room secret and link**, as the spec says. Ending the room deletes them.
+- **`leave` isn't sent.** Closing the page closes the connection, which the host notices at once.
+- **`status` messages name the film** they're about, so a late one can't count for the next film.
+- **"Checking" isn't a status yet.** It belongs to the codec test in milestone 5.
+- **Someone who asks to join after the host ended the room** waits without an answer until the server forgets the room,
+  24 hours later. Telling them would need the server to know that rooms can end.
 
 ## Player
 

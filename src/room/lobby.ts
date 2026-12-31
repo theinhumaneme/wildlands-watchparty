@@ -33,13 +33,21 @@ export interface LobbyEvents {
 export class Lobby {
   private pending: Request[] = [];
   private readonly inRoom = new Map<string, Member>();
-  private readonly approved = new Set<string>();
+  private readonly approved: Set<string>;
   private readonly deniedAt = new Map<string, number>();
 
   constructor(
     private readonly events: LobbyEvents,
     private readonly now: () => number,
-  ) {}
+    /** Keys approved before the host's page was refreshed. */
+    approvedKeys: string[] = [],
+  ) {
+    this.approved = new Set(approvedKeys);
+  }
+
+  get approvedKeys(): string[] {
+    return [...this.approved];
+  }
 
   /** Requests the host hasn't answered, oldest first. */
   get requests(): readonly Request[] {
