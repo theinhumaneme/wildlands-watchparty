@@ -764,20 +764,23 @@ main:has(.player-area[hidden]):not(:has(.dusk, .side)) .status:not(:empty) {
   display: none; /* The sheet hangs in front of it */
 }
 .sheet {
-  --accent: var(--ink); /* What stands out on cloth */
+  position: relative;
+  width: min(88%, 40rem);
+  margin-top: clamp(1rem, 4svh, 3rem);
+}
+.cloth {
+  --accent: var(--ink); /* What stands out on it */
   --quiet: #72495b;
 
   position: relative;
   display: grid;
   align-content: center;
   gap: 0.75rem;
-  width: min(88%, 40rem);
   min-height: clamp(14rem, 42svh, 23rem);
-  margin-top: clamp(1rem, 4svh, 3rem);
   padding: 2rem clamp(1.25rem, 5vw, 3rem);
   color: var(--ink);
 }
-.sheet > svg {
+.sheet svg:not(.icon) {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -785,25 +788,64 @@ main:has(.player-area[hidden]):not(:has(.dusk, .side)) .status:not(:empty) {
   height: 100%;
   overflow: visible;
 }
-.sheet .cloth {
+.fabric {
   fill: url("#cloth");
 }
-.sheet .folds,
-.sheet .rope {
+.folds,
+.rope {
   fill: none;
   stroke: #c79f86;
   stroke-width: 2;
-  vector-effect: non-scaling-stroke;
 }
-.sheet .folds {
+.folds {
   opacity: 0.5;
 }
-.sheet .rope {
+.rope {
   stroke: #b98a6c;
 }
-.sheet > p:not(.sign),
+.sheet path {
+  vector-effect: non-scaling-stroke;
+}
+.cloth > p:not(.sign),
 .pick > p:not(.sign) {
   color: var(--quiet);
+}
+/* When a film is picked, the cloth grows into the screen while the evening goes dark, and then the film comes up on it */
+.cloth,
+.picture {
+  view-transition-name: screen;
+}
+.side {
+  view-transition-name: side;
+}
+::view-transition {
+  pointer-events: none; /* Everything can be used right away */
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 1.3s;
+}
+::view-transition-group(screen) {
+  z-index: 1;
+  animation-duration: 0.95s;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.2, 1);
+}
+::view-transition-old(screen),
+::view-transition-new(screen) {
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: normal;
+}
+::view-transition-old(screen) {
+  animation: come-up 0.35s 0.95s ease-in reverse both;
+}
+::view-transition-new(screen) {
+  animation: come-up 0.7s 0.6s ease-in-out both;
+}
+@keyframes come-up {
+  from {
+    opacity: 0;
+  }
 }
 .sign {
   font: clamp(1.5rem, 3vw, 2.5rem)/1.15 var(--poster);
@@ -1426,6 +1468,20 @@ ol {
   }
   .stage {
     min-height: max(34rem, 100svh - 9.5rem);
+  }
+  /* Out of the way, or the sheet would move for it */
+  main:has(.stage) .status:not(:empty) {
+    position: fixed;
+    z-index: 3;
+    bottom: 1.25rem;
+    left: 50%;
+    max-width: 40rem;
+    margin: 0;
+    padding: 0.625rem 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--round);
+    background: var(--panel);
+    translate: -50%;
   }
   .room:has(.stage) .side {
     align-self: start;

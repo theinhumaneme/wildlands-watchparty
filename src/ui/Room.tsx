@@ -53,29 +53,33 @@ export function Room({ video, session, status, started }: RoomProps) {
           <section className="stage" aria-label="Film">
             {requests}
             <div className="sheet">
-              <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
-                <linearGradient id="cloth" x2="0" y2="1">
-                  <stop stopColor="#e3c3a3" />
-                  <stop offset=".55" stopColor="#f5dfbd" />
-                  <stop offset="1" stopColor="#ffebc6" />
-                </linearGradient>
-                <path className="rope" d="M1 1.5L-200-8M99 1.5L300-8" />
-                <path
-                  className="cloth"
-                  d="M0 0Q50 5 100 0Q98.6 30 100 59Q91 60.6 82 59.2T63 59.6T44 59.1T22 59.8T0 59Q1.4 30 0 0Z"
-                />
-                <path className="folds" d="M2 2Q8 20 4 46M98 2Q92 20 96 46M9 1.6Q12 12 10 24M91 1.6Q88 12 90 24" />
+              <svg className="rope" viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+                <path d="M1 1.5L-200-8M99 1.5L300-8" />
               </svg>
-              {host ? (
-                <PickFilm lastFilm={status.lastFilm} onPick={host.pickFilm} />
-              ) : (
-                <>
-                  <p className="sign">
-                    <bdi>{members[0]?.name}</bdi> hasn't picked a film yet.
-                  </p>
-                  <p>Good time to get the popcorn.</p>
-                </>
-              )}
+              <div className="cloth">
+                <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+                  <linearGradient id="cloth" x2="0" y2="1">
+                    <stop stopColor="#e3c3a3" />
+                    <stop offset=".55" stopColor="#f5dfbd" />
+                    <stop offset="1" stopColor="#ffebc6" />
+                  </linearGradient>
+                  <path
+                    className="fabric"
+                    d="M0 0Q50 5 100 0Q98.6 30 100 59Q91 60.6 82 59.2T63 59.6T44 59.1T22 59.8T0 59Q1.4 30 0 0Z"
+                  />
+                  <path className="folds" d="M2 2Q8 20 4 46M98 2Q92 20 96 46M9 1.6Q12 12 10 24M91 1.6Q88 12 90 24" />
+                </svg>
+                {host ? (
+                  <PickFilm lastFilm={status.lastFilm} onPick={host.pickFilm} />
+                ) : (
+                  <>
+                    <p className="sign">
+                      <bdi>{members[0]?.name}</bdi> hasn't picked a film yet.
+                    </p>
+                    <p>Good time to get the popcorn.</p>
+                  </>
+                )}
+              </div>
             </div>
             <Campfire people={members.length} />
           </section>

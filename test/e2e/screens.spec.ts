@@ -30,6 +30,45 @@ test("advanced info shows what's in a film", async ({ browser }) => {
   await expect(info).toContainText("HEVC, 10-bit");
 });
 
+test("the sheet grows into the screen for everyone, except for who doesn't want things to move", async ({
+  browser,
+}) => {
+  const count = (page: Page) =>
+    page.addInitScript(() => {
+      const start = document.startViewTransition.bind(document);
+      const counted = Object.assign(window, { changes: 0 });
+      document.startViewTransition = (update) => {
+        counted.changes++;
+        return start(update);
+      };
+    });
+  const changes = (page: Page) => page.evaluate(() => (window as unknown as { changes: number }).changes);
+  const host = await openPage(browser, "host", count);
+  const ana = await openPage(browser, "Ana", count);
+  const bo = await openPage(browser, "Bo", async (page) => {
+    await count(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+  });
+  const link = await openEmpty(host);
+  for (const [page, name] of [
+    [ana, "Ana"],
+    [bo, "Bo"],
+  ] as const) {
+    await askToJoin(page, link, name);
+    await letIn(host, name);
+    await expect(page.getByText("Hana hasn't picked a film yet.")).toBeVisible({ timeout: 20_000 });
+  }
+  await expect(host.locator(".friend")).toHaveCount(3); // Everyone in the room is at the fire
+  await pickFilm(host, fixture("h264-aac.mkv"));
+  await expectInRoom(ana);
+  await expectInRoom(bo);
+  await press(host, "Play");
+  for (const page of [host, ana, bo]) {
+    await expectPlaying(page);
+  }
+  expect([await changes(host), await changes(ana), await changes(bo)]).toEqual([1, 1, 0]);
+});
+
 test("a file that can't be used says why, and another can be picked", async ({ browser }) => {
   const page = await openPage(browser, "host");
   await openEmpty(page);

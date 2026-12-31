@@ -155,6 +155,9 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
   people and the lookout, invitations and requests are tickets, and a
   room without a film has a bedsheet between the pines and its own people by the fire. While a
   film plays and nobody moves, everything around it goes dim. The first page shows a real screenshot.
+- **Picking a film** has the bedsheet grow into the player, with the browser's own view transitions. What comes in during
+  the change is held back until then, so that updates stay in order. Browsers without it, hidden tabs, and people who
+  turned motion off get the player at once.
 - **Fonts:** Caprasimo for titles and National Park for the rest, both under the Open Font License. They come from
   Fontsource at build time and are served from the site itself, so no other server hears about a visit.
 - **Phones have no volume slider**, only mute. iPhones don't let a page change the volume.

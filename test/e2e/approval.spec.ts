@@ -40,7 +40,9 @@ test("nothing connects or shows before approval", async ({ browser }) => {
   await askToJoin(guest, link, "Ana");
   await expect(requestFrom(host, "Ana")).toBeVisible();
   await guest.waitForTimeout(2000);
-  expect(await guest.locator("body").innerText()).toMatch(/^Wildlands Watchparty\s+Waiting for the host to let you in$/);
+  expect(await guest.locator("body").innerText()).toMatch(
+    /^Wildlands Watchparty\s+Waiting for the host to let you in$/,
+  );
   expect(await Promise.all([connectionCount(host), connectionCount(guest)])).toEqual([0, 0]);
 
   await requestFrom(host, "Ana").getByRole("button", { name: "Turn away" }).click();
