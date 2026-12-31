@@ -6,10 +6,12 @@ export const SKIP_MERGE = 300;
 export const DRIFT_IGNORE = 0.08;
 /** Above this distance from the room's position, in seconds, jump. Between the two, change speed. */
 export const DRIFT_JUMP = 1;
+/** The same when the film has been paused. */
+export const DRIFT_PAUSED = 0.3;
 /** Largest change of speed. */
 export const DRIFT_SPEED = 0.05;
 /** How long a stall lasts before it's reported, in milliseconds. */
-export const STALL_DELAY = 500;
+export const STALL_DELAY = 900;
 /** Film loaded ahead before someone is ready again, in seconds. */
 export const RESUME_BUFFER = 5;
 /** Film loaded ahead of the playhead: whichever limit is reached first. */
@@ -44,7 +46,7 @@ export const PIECES_AHEAD = 4;
 export const PIECES_AHEAD_FAR = 8;
 /** Pieces kept for passing on, in bytes, and by those who don't. */
 export const PIECES_KEPT = 64 * 1024 * 1024;
-export const PIECES_KEPT_ALONE = 4 * 1024 * 1024;
+export const PIECES_KEPT_ALONE = 32 * 1024 * 1024;
 /** How long a guest who owes a piece may send nothing before someone else is asked, and how long they're then left alone, in ms. */
 export const PIECE_LIMIT = 3000;
 export const PIECE_REST = 10_000;
@@ -64,9 +66,10 @@ export const HELP_GROW = 15_000;
 export const HELP_REST = 60_000;
 /**
  * Extra connections for guests who are this many milliseconds away, there and back: one for every `LANE_SPACING` of
- * them, up to `LANES_MAX`. After one fails, new ones wait for `LANE_REST` milliseconds.
+ * them, from `LANES_MIN` up to `LANES_MAX`. After one fails, new ones wait for `LANE_REST` milliseconds.
  */
-export const LANES_FROM = 50;
+export const LANES_FROM = 25;
+export const LANES_MIN = 4;
 export const LANE_SPACING = 16;
 export const LANES_MAX = 16;
 /** The most of them for all guests together, because each costs the host some work. */

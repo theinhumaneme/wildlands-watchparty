@@ -12,6 +12,7 @@ import {
   LANES_IN_ROOM,
   LANES_KEPT,
   LANES_MAX,
+  LANES_MIN,
   LANES_SETUP,
   PIECES_OPEN,
 } from "../../shared/constants";
@@ -67,7 +68,7 @@ export class Lanes {
   fit(roundTrip: number, guests: number): void {
     const most = Math.min(LANES_MAX, Math.floor(LANES_IN_ROOM / Math.max(guests, 1)));
     const needed = (distance: number) =>
-      distance < LANES_FROM ? 0 : Math.min(most, Math.ceil(distance / LANE_SPACING));
+      distance < LANES_FROM ? 0 : Math.min(most, Math.max(LANES_MIN, Math.ceil(distance / LANE_SPACING)));
     const count = needed(roundTrip);
     // The distance is never measured twice the same, which is no reason to close some and open them again
     if (this.wanted === undefined || count > this.wanted || needed(roundTrip / LANES_KEPT) < this.wanted) {

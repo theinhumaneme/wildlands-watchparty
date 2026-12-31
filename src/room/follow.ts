@@ -1,4 +1,11 @@
-import { DRIFT_IGNORE, DRIFT_JUMP, DRIFT_SPEED, RESUME_BUFFER, STALL_DELAY } from "../../shared/constants";
+import {
+  DRIFT_IGNORE,
+  DRIFT_JUMP,
+  DRIFT_PAUSED,
+  DRIFT_SPEED,
+  RESUME_BUFFER,
+  STALL_DELAY,
+} from "../../shared/constants";
 import type { MemberStatus, RoomState } from "../../shared/control";
 import { positionAt } from "./clock";
 
@@ -83,6 +90,16 @@ export class Follower {
   }
 
   /**
+   * How far from the room's position is fine right after a new state, in seconds. Jumping makes slow computers decode
+   * many seconds of film again, and Firefox load it again, so nobody jumps only because the film has stopped. What's
+   * left is made up for by the speed once it goes on.
+   */
+  private tolerance(state: RoomState): number {
+    const isMoved = !this.lastState || (!this.lastState.running && this.lastState.position !== state.position);
+    return state.running || (state.wantPlaying && !isMoved) ? DRIFT_JUMP : isMoved ? 0.01 : DRIFT_PAUSED;
+  }
+
+  /**
    * A new state always applies. After that, a video that has fallen far behind jumps to film it already has, or if it
    * is loading well, further. Jumping before then would make it load again and fall behind again.
    */
@@ -92,7 +109,7 @@ export class Follower {
     const distance = Math.abs(ahead);
     const canJump = this.canPlay() && (this.loadedUntil(target) > target || this.hasEnough());
 
-    if (state !== this.lastState ? distance > (state.running ? DRIFT_JUMP : 0.01) : distance > DRIFT_JUMP && canJump) {
+    if (state !== this.lastState ? distance > this.tolerance(state) : distance > DRIFT_JUMP && canJump) {
       video.currentTime = target;
       this.setSpeed(1);
     } else {

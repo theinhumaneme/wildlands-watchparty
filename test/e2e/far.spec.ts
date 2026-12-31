@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FarApart } from "./far";
 import { openFirefox, person } from "./people";
-import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openFilm, openPage } from "./room";
+import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openFilm, openPage, seekTo } from "./room";
 
 // Like between the United States and India, on a line that loses one packet in a hundred. A single connection carries
 // about 0.4 Mbps then, and this film needs more.
@@ -42,6 +42,28 @@ for (const names of [["Ana"], ["Ana", "Ben", "Cem", "Dee", "Eli"]]) {
     }
   });
 }
+
+// The film was only loaded up to a key frame four seconds on, which was too little to go on and enough to stop loading
+test("a skip to just before a key frame doesn't keep everyone waiting", async ({ browser }) => {
+  const far = new FarApart({ roundTrip: 100, loss: 0, speed: 3 });
+  try {
+    const host = await openPage(browser, "host", (page) => far.add(page, "host"));
+    const link = await openFilm(host, "h264-gop10-ac3.mkv");
+    const guest = await openPage(browser, "Ana", (page) => far.add(page, "Ana"));
+    await askToJoin(guest, link, "Ana");
+    await letIn(host, "Ana");
+    await expectInRoom(guest);
+    await expect(person(host, "Ana")).not.toContainText(/checking|loading/, { timeout: 25_000 });
+    await host.getByRole("button", { name: "Play", exact: true }).click();
+    await expectPlaying(guest);
+    await seekTo(host, 66);
+    await expect(host.getByText("Waiting for Ana")).toBeVisible();
+    await expect(host.getByText("Waiting for Ana")).toBeHidden({ timeout: 15_000 });
+    await expectPlaying(guest);
+  } finally {
+    far.close();
+  }
+});
 
 test("a film plays on the other side of the world in Firefox", async ({ browser }) => {
   test.setTimeout(120_000);

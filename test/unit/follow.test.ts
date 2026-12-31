@@ -101,13 +101,31 @@ describe("following", () => {
     expect(video.currentTime).toBe(20);
   });
 
-  it("pauses at the exact position", () => {
+  it("pauses where it is when that's close, because jumping can take long", () => {
+    tick();
+    video.currentTime = 20.2;
+    setState({ wantPlaying: false, running: false, position: 20 });
+    tick();
+    expect(video.pause).toHaveBeenCalled();
+    expect(video.currentTime).toBe(20.2);
+    setState({ position: 20.1 }); // Someone moved it there
+    tick();
+    expect(video.currentTime).toBe(20.1);
+    setState({ wantPlaying: true, running: true });
     tick();
     video.currentTime = 20.5;
+    setState({ wantPlaying: false, running: false, position: 20.1 });
+    tick();
+    expect(video.currentTime).toBe(20.1);
+  });
+
+  it("jumps even less while the film only waits for someone", () => {
+    tick();
+    video.currentTime = 19.2;
     setState({ running: false, position: 20 });
     tick();
-    expect(video.currentTime).toBe(20);
-    expect(video.pause).toHaveBeenCalled();
+    expect(video.currentTime).toBe(19.2);
+    expect(follower.status).toBe("ready");
   });
 });
 
@@ -137,19 +155,19 @@ describe("status", () => {
     expect(follower.status).toBe("loading");
   });
 
-  it("reports a stall only when it lasts 500 ms", () => {
+  it("reports a stall only when it lasts 900 ms", () => {
     tick();
     pass(1000, true);
     video.readyState = 2;
-    pass(250, false);
+    pass(750, false);
     video.readyState = 4;
     pass(250, true);
     expect(reports).toEqual(["ready"]);
     video.readyState = 2;
-    pass(750, false);
+    pass(1250, false);
     expect(reports).toEqual(["ready", "loading"]);
     video.readyState = 4;
-    pass(250, true);
+    pass(500, true); // It first catches up
     expect(reports).toEqual(["ready", "loading", "ready"]);
   });
 
@@ -175,7 +193,7 @@ describe("status", () => {
     pass(3000, false);
     expect(follower.status).toBe("ready");
     setState({ running: true, position: video.currentTime });
-    pass(1000, false);
+    pass(1250, false);
     expect(follower.status).toBe("away");
     pass(30_000, false); // Also not after jumping to keep up
     expect(follower.status).toBe("away");

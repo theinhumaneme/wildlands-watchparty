@@ -109,8 +109,8 @@ it("opens as many connections as the distance and the room need", () => {
   expect(open()).toBe(LANES_IN_ROOM / 8);
   lanes.fit(10, 8);
   expect(open()).toBe(0);
-  lanes.fit(52, 1);
-  lanes.fit(48, 1);
+  lanes.fit(26, 1);
+  lanes.fit(24, 1);
   expect(open()).toBe(4);
   lanes.close();
 });

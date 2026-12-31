@@ -48,6 +48,8 @@ const CATCH_UP = 2;
 const RETRIES = 3;
 const RETRIES_WITHIN = 60_000;
 const RETRY_PAUSE = 1000;
+/** Converted sound comes out at most this much later than it goes in, in seconds. */
+const SOUND_LATER = 1;
 /** How often to check for room in the buffer, in milliseconds. */
 const WAIT_STEP = 250;
 /** With a full read-ahead and still nothing loaded after this long, in milliseconds, the browser can't use the film. */
@@ -479,9 +481,10 @@ export class FilmPlayer {
       if (this.runEnd - now < this.aheadLimit && this.bytesAhead < BUFFER_AHEAD_BYTES) {
         return;
       }
-      // Film is only passed to the browser up to a key frame. Some films have them so far apart that stopping at the
-      // usual limits would leave nothing to play.
-      const playable = this.keyFrames.at(-1) ?? this.runStart;
+      // Film is only passed to the browser up to a key frame, and only once the sound has got there too, which comes
+      // out later when it's converted. Some films have key frames so far apart that stopping at the usual limits would
+      // leave too little to play, for good.
+      const playable = this.keyFrames.findLast((time) => time <= this.runEnd - SOUND_LATER) ?? this.runStart;
       if (playable - now < PLAYABLE_AHEAD && this.bytesAhead < BUFFER_AHEAD_MOST) {
         return;
       }
@@ -659,6 +662,12 @@ async function silentFrame(track: InputAudioTrack): Promise<Uint8Array | null> {
 const toBytes = (data: AllowSharedBufferSource) =>
   ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
 
+/**
+ * Where to look for the sound that goes with a key frame. In most films the sound for the first few milliseconds comes
+ * before the key frame, and to get it the whole part of the film before that would have to be read, often megabytes.
+ */
+const soundStart = (time: number) => (time > 0 ? time + GAP_TOLERANCE : time);
+
 async function* copiedAudioFeed(
   track: InputAudioTrack,
   source: EncodedAudioPacketSource,
@@ -668,7 +677,7 @@ async function* copiedAudioFeed(
   const meta = { decoderConfig: (await track.getDecoderConfig()) ?? undefined };
   const silent = await silentFrame(track);
   const packets = new EncodedPacketSink(track);
-  const first = (await packets.getKeyPacket(from - delay)) ?? (await packets.getFirstKeyPacket());
+  const first = (await packets.getKeyPacket(soundStart(from - delay))) ?? (await packets.getFirstKeyPacket());
   if (first) {
     let isFirst = true;
     for await (const packet of packets.packets(first)) {
@@ -700,7 +709,7 @@ async function* convertedAudioFeed(
   delay: number,
 ): AsyncGenerator<TrackFeed, void> {
   let isFirst = true;
-  for await (const sample of new AudioSampleSink(track).samples(Math.max(0, from - delay))) {
+  for await (const sample of new AudioSampleSink(track).samples(Math.max(0, soundStart(from - delay)))) {
     try {
       sample.setTimestamp(sample.timestamp + delay);
       if (isFirst && sample.timestamp > from) {

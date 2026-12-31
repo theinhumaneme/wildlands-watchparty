@@ -330,7 +330,9 @@ export async function joinRoom(
   /** Whoever the film waits for needs the upload more than those who could go on. */
   const limitAhead = () => {
     if (showing) {
-      showing.player.aheadLimit = state?.waitingFor.length ? WAITING_AHEAD_SECONDS : BUFFER_AHEAD_SECONDS;
+      const { waitingFor = [] } = state ?? {};
+      const canSpare = waitingFor.length > 0 && !waitingFor.includes(you ?? "");
+      showing.player.aheadLimit = canSpare ? WAITING_AHEAD_SECONDS : BUFFER_AHEAD_SECONDS;
     }
   };
 
