@@ -12,6 +12,7 @@ body {
 video {
   display: block;
   width: 100%;
+  aspect-ratio: 16 / 9; /* Keeps the controls from moving when the film's size becomes known */
   background: #000;
 }
 .controls {

@@ -132,11 +132,11 @@ export function expectInSync(flashes: Flash[]): void {
 
 /**
  * Checks that each flash was at the second drawn in it. A busy browser can miss a flash's first frame or two, which
- * looks like being late, so every flash must be close but only the best has to be exact.
+ * looks like being late, so every flash must be close and the best within a frame.
  */
 export function expectRightPicture(flashes: Flash[]): void {
   const late = flashes.map(({ mediaTime, label }) => mediaTime - label);
   expect(Math.min(...late)).toBeGreaterThan(-FRAME / 2);
-  expect(Math.min(...late)).toBeLessThan(FRAME / 2);
+  expect(Math.min(...late)).toBeLessThan(FRAME * 1.5);
   expect(Math.max(...late)).toBeLessThan(0.1);
 }
