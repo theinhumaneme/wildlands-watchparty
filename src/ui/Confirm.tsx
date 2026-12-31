@@ -17,7 +17,7 @@ export function Confirm({ children, label, question, yes, className, onYes }: Co
     <div className="card" role="group" aria-label={label ?? children}>
       <span>{question}</span>
       <button
-        className={className}
+        className={className === "danger" ? "danger" : "main"}
         onClick={() => {
           setIsAsking(false);
           onYes();

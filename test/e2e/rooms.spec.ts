@@ -69,6 +69,29 @@ test("a room starts without a film, and plays one after another", async ({ brows
   await expect(chat(ana)).toContainText("what are we watching?");
 });
 
+test("a full room with a long chat keeps everything in its panel", async ({ browser }) => {
+  const { host } = await openEmptyWith(browser, ["Ana", "Bo", "Cy", "Christopher-Alexander"]);
+  for (let i = 0; i < 5; i++) {
+    await say(host, `message ${i}\n`.repeat(5));
+  }
+  await expect(chat(host)).toContainText("message 4");
+  const fits = async () => {
+    const panel = (await host.locator(".side").boundingBox())!;
+    const form = (await host.locator(".talk form").boundingBox())!;
+    expect(form.y + form.height).toBeLessThan(panel.y + panel.height);
+    expect(panel.height).toBeLessThan(800);
+  };
+  await fits();
+  await host.screenshot({ path: "test-results/room-full.png" });
+  await pickFilm(host, fixture(FILM));
+  await expect(host.getByRole("button", { name: "Play" })).toBeVisible();
+  await press(host, "Make Bo the host");
+  await fits();
+  await host.waitForTimeout(500); // Until it has faded in
+  await host.screenshot({ path: "test-results/room-full-film.png" });
+  await press(host, "Cancel");
+});
+
 test("the host can make someone else the host, and get it back", async ({ browser }) => {
   const { host, guests, link } = await openRoomWith(browser, ["Ana", "Bo"]);
   const [ana, bo] = guests as [Page, Page];
@@ -177,6 +200,7 @@ test("an empty room can be opened again from its link, by anyone who was in it",
   const [ana] = guests as [Page];
   await say(ana, "see you tomorrow");
   await expect(chat(host)).toContainText("see you tomorrow");
+  await expect(chat(ana)).toContainText("see you tomorrow");
   await host.goto("about:blank");
   await ana.goto("about:blank");
   await ana.waitForTimeout(31_000);

@@ -6,7 +6,11 @@ Watch a video file from your computer in sync with friends, straight from browse
 **Status: milestone 5.** Everything in the plan is built. Still to do, with the real group: test on everyone's own devices
 and networks, and through a relay.
 
-- The host picks an MP4 or MKV file, and up to four guests join through a link. The host lets each one in.
+- Someone opens a room and becomes its host. Up to four others join through a link, and the host lets each one in.
+- The host picks an MP4 or MKV file from their computer, and later another one, in the same room.
+- The host can make anyone else the host. If the host is gone for 30 seconds, whoever has been there longest takes over.
+- The room and its link last as long as anyone is there, and for 24 hours after. People who were let in come back without
+  asking again.
 - Everyone sees the original video, never converted, within about 0.2 seconds of each other.
 - Anyone can play, pause and move through the film, and it waits for anyone it's loading for.
 - Audio and subtitles follow the host until someone chooses their own. So do the sound's delay, and the delay, size and
@@ -28,7 +32,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:8787, pick a file, enter a name, and open the link in another window.
+Open http://localhost:8787, enter a name, create a room, and open its link in another window.
 
 If the second window can't connect and this computer uses a VPN, turn it off for this test. Many VPNs drop traffic
 between two windows on the same computer.
@@ -90,8 +94,12 @@ has let them in. The relay passes on encrypted data that it can't read.
 ## Known limits
 
 - **The host's upload speed is the ceiling.** With 50 Mbps, a two-hour film can be about 36 GB for one friend, 18 GB for
-  two, 12 GB for three or 9 GB for four. The file check shows how many friends a film suits.
-- **Hosting needs a computer.** Guests can watch on phones and tablets.
+  two, 12 GB for three or 9 GB for four. "Advanced info" shows the host how many friends a film suits.
+- **Playing a film for everyone needs a computer.** Phones and tablets can watch, chat, and host a room without a film.
+- **The film stops when the host changes**, because it comes from the host's computer. If the new host has the same file,
+  picking it goes on from the same place.
+- **A host whose computer loses power or its connection is noticed later**, after about a minute and a half, because it
+  doesn't hang up.
 - **HEVC depends on the browser and device.** Chrome is the safest choice. On Windows it may also need Microsoft's HEVC
   Video Extensions. The app tests this before the film starts, and the host sees who can't watch. Firefox can play most
   HEVC films only from the beginning, without moving through them.
@@ -100,5 +108,6 @@ has let them in. The relay passes on encrypted data that it can't read.
 - **Cloudflare can see** IP addresses, when people connect, and how much data goes through the relay.
 - **On a direct connection, the host and each guest can find out each other's IP address.** The app doesn't show them.
 - **Guests can record or save what they watch.** Nothing can prevent that.
+- **Anyone the host lets in could become the host** if the host is gone. The server can't choose a host by itself.
 - **Everyone has to trust whoever controls the website**, because it delivers the code that does the encrypting.
 - **Only share films you have the right to share.**

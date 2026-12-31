@@ -34,6 +34,28 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 - **Security headers for pages come from `public/_headers`**, not `worker/index.ts`, because Cloudflare serves the page
   files without running the Worker.
 
+## Rooms and hosts
+
+The owner asked for rooms that go on without their film or their first host. In the spec, a room is one film and one host,
+and changing hosts is out of scope.
+
+- **The link never changes.** It still holds the hash of the key of whoever created the room. Each host signs the key of
+  everyone they let in, together with the room's ID, and passes on the signatures that made them a host themselves. Guests
+  accept a host only with an unbroken chain of these from the room's creator. Handing the room back shortens the chain, and
+  20 different hosts is the limit.
+- **The server chooses when, not who.** Hosts give it hashes of the tokens of those who may take over. It lets the present
+  host hand over at any time, and anyone on that list take over once the host has been gone for 30 seconds.
+- **Someone who was removed is off that list, but keeps their signature.** They could pose as the host only together with
+  whoever controls the server, who could change the code of the page anyway.
+- **Taking over goes by who was let in first**, with 3 seconds for each before the next one tries.
+- **Pages tell the server every 10 seconds that they're still there.** The server answers without waking the room. A host
+  who hasn't done so for 75 seconds counts as gone. It isn't sooner because browsers slow down hidden pages.
+- **A host who only loses the server stays the host**: guests don't try to take over while their connection to the host works.
+- **Everyone's browser saves the room**: its secret, their own keys and token, the chat, and who has been let in. Being
+  removed or turned away deletes the chat and the right to take over, and ending the room deletes everything. A room is opened again by the
+  first of them to come back.
+- **Rooms saved by earlier versions are deleted**, because they lack what the new ones need.
+
 ## Staying together
 
 - **Measured:** five people on one computer stayed within 200 ms over 585 checks in ten minutes. The largest gap was right
@@ -46,7 +68,6 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   the host is gone or only the connection. The others play on.
 - **The host's position can be up to 5 seconds old after a refresh**, because that's how often it's saved.
 - **Each room is saved separately**, and the start page offers the most recent one.
-- **A host's browser saves the room secret and link**, as the spec says. Ending the room deletes them.
 - **`leave` isn't sent.** Closing the page closes the connection, which the host notices at once.
 - **`status` messages name the film** they're about, so a late one can't count for the next film.
 - **Someone who asks to join after the host ended the room** waits without an answer until the server forgets the room,
@@ -93,7 +114,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 
 - **The test clips are made by `scripts/make-codec-clips.sh`**: H.264, HEVC and 10-bit HEVC, about 20 KB each.
 - **A hidden tab skips the codec test**, because browsers don't draw video there and it would fail for no reason.
-- **Going on after a refresh skips the report**, since the host has seen it, but not the test.
+- **There's no report before a film starts.** The owner wanted technical details out of the way, so they're under "Advanced
+  info". A film that's too large for most connections still gets a warning.
 
 ## Look
 

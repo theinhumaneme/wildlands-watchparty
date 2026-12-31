@@ -798,14 +798,25 @@ ol {
   margin-left: auto;
 }
 .person-actions button {
-  padding-inline: 0.625rem;
+  padding-inline: 0.5rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
 }
 .people li:has(.card) {
   flex-wrap: wrap;
 }
 .person-actions:has(.card) {
   flex: 1 0 100%;
-  flex-wrap: wrap;
+}
+.person-actions:has(.card) > button {
+  display: none;
+}
+.person-actions .card {
+  flex: 1;
+  box-shadow: none;
+}
+.person-actions .card span {
+  flex: 1 0 100%;
 }
 .people em {
   display: block;
@@ -864,11 +875,10 @@ ol {
 }
 @media (min-width: 64rem) {
   .room:has(.side) {
-    grid-template-columns: 1fr 21rem;
+    grid-template-columns: 1fr 23rem;
   }
   .side {
-    height: 0;
-    min-height: max(100%, 27rem);
+    min-height: 27rem;
   }
   .chat {
     flex-basis: 0;

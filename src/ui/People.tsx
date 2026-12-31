@@ -83,7 +83,7 @@ export function People({
                 <Confirm
                   className="plain"
                   label={`Make ${name} the host`}
-                  question={film ? "The film stops, and they pick the next one." : "They run the room from then on."}
+                  question={film ? "The film stops. Go ahead?" : "Hand over the room?"}
                   yes="Make host"
                   onYes={() => host.makeHost(id)}
                 >
