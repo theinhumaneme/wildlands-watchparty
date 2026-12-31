@@ -20,6 +20,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   skipped because they need the local server.
 - **New look, name and film reveal deployed on 2026-12-31**, version `fcba7bc6`. The tests that open a film had passed on
   this computer, and on the live site only the files were checked.
+- **Speed, phone layout, security and long distances deployed on 2026-12-31**, version `1f6f6aca`. On the live site the files
+  were compared, and a film played for a guest at a simulated 250 ms with 1% of packets lost.
 
 ## Joining and encryption
 
