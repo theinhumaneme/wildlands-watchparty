@@ -56,4 +56,8 @@ ff -i "$out/h264-aac.mp4" -f lavfi -i "aevalsrc='$low|$low':s=48000:d=$seconds" 
 ff -stream_loop 5 -i "$out/h264-aac.mkv" -c copy "$out/long.mkv" &
 
 for job in $(jobs -p); do wait "$job"; done
+# 10 minutes at 1.4 Mbps, for passing on between guests
+ff -stream_loop 4 -i "$out/h264-dts.mkv" -c copy "$out/h264-dts-long.mkv" &
+
+for job in $(jobs -p); do wait "$job"; done
 ls -lh "$out"

@@ -11,6 +11,7 @@ and networks, and through a relay.
 - The host can make anyone else the host. If the host is gone for 30 seconds, whoever has been there longest takes over.
 - The room and its link last as long as anyone is there, and for 24 hours after. People who were let in come back without
   asking again.
+- With three or more guests, they pass the film on to each other, so the host sends two or three copies instead of one each.
 - Everyone sees the original video, never converted, within about 0.2 seconds of each other.
 - Anyone can play, pause and move through the film, and it waits for anyone it's loading for.
 - Audio and subtitles follow the host until someone chooses their own. So do the sound's delay, and the delay, size and
@@ -93,8 +94,11 @@ has let them in. The relay passes on encrypted data that it can't read.
 
 ## Known limits
 
-- **The host's upload speed is the ceiling.** With 50 Mbps, a two-hour film can be about 36 GB for one friend, 18 GB for
-  two, 12 GB for three, 9 GB for four or 4 GB for nine. "Advanced info" shows the host how many friends a film suits.
+- **Upload speed is the ceiling.** If everyone gets the film straight from the host, then with 50 Mbps, a two-hour film can be about 36 GB for one friend, 18 GB for
+  two, 12 GB for three, 9 GB for four or 4 GB for nine. "Advanced info" shows the host how many friends a film suits
+  that way. When guests help, the host sends at most three copies, but it only works as well as their upload speeds.
+- **Phones, and guests who can't connect to each other, don't pass the film on.** Guests can turn it off for themselves
+  under "Advanced info", or get the film straight from the host.
 - **Playing a film for everyone needs a computer.** Phones and tablets can watch, chat, and host a room without a film.
 - **The film stops when the host changes**, because it comes from the host's computer. If the new host has the same file,
   picking it goes on from the same place.
@@ -106,7 +110,8 @@ has let them in. The relay passes on encrypted data that it can't read.
 - **Subtitles that are pictures (PGS, VobSub) can't be shown**, and neither can text subtitles inside an MP4. Add an SRT,
   WebVTT or ASS file instead. It's shown as plain text.
 - **Cloudflare can see** IP addresses, when people connect, and how much data goes through the relay.
-- **On a direct connection, the host and each guest can find out each other's IP address.** The app doesn't show them.
+- **People who are connected directly can find out each other's IP address.** That's the host and each guest, and guests who
+  pass the film on to each other. The app doesn't show them.
 - **Guests can record or save what they watch.** Nothing can prevent that.
 - **Anyone the host lets in could become the host** if the host is gone. The server can't choose a host by itself.
 - **Everyone has to trust whoever controls the website**, because it delivers the code that does the encrypting.

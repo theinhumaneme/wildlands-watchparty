@@ -1,6 +1,13 @@
 import { BlobSource } from "mediabunny";
 import { randomId } from "../../shared/bytes";
-import { FILM_LOW_WATER, SAVE_INTERVAL, STATS_INTERVAL } from "../../shared/constants";
+import {
+  BUFFER_AHEAD_SECONDS,
+  FILM_LOW_WATER,
+  PIECE,
+  PRINTS_BATCH,
+  SAVE_INTERVAL,
+  STATS_INTERVAL,
+} from "../../shared/constants";
 import { isToHost, type Film, type Notice, type Person, type Stats, type ToGuest } from "../../shared/control";
 import { isFromGuest, type FromHost } from "../../shared/entry";
 import { HOST_ID, type Mandate } from "../../shared/signaling";
@@ -19,9 +26,11 @@ import { Chat } from "../room/chat";
 import { Follower, FOLLOW_INTERVAL } from "../room/follow";
 import { SubtitleLines } from "../room/lines";
 import { Lobby, type Member } from "../room/lobby";
-import { drained, serveFilm } from "./film";
+import { Sharing } from "../room/sharing";
+import { drained, servableFile, serveFilm } from "./film";
 import { Peer } from "./peer";
 import { Signaling } from "./signaling";
+import { printOf } from "./pieces";
 import { linkTo } from "./rooms";
 import { readLink, Speed, videoStats } from "./stats";
 import { errorText, type EnterRoom, type HostSession, type OnStatus, type Status } from "./status";
@@ -35,10 +44,14 @@ interface Connection {
   bytesSent: number;
   /** What the guest last told us. */
   stats?: Stats;
+  /** What we last told the guest about getting the film from others, as JSON. */
+  shared?: string;
 }
 
 /** Subtitle files the host adds are numbered from here, after any that a film could have inside. */
 const FIRST_ADDED_TRACK = 1_000_000;
+
+const NOTHING_SHARED = JSON.stringify({ t: "share", from: [], to: [] });
 
 const TOO_LARGE =
   "This film is so large that most connections can't send it fast enough. You can try, but expect it to stop and load.";
@@ -48,6 +61,8 @@ interface Showing {
   film: Film;
   file: File;
   player: FilmPlayer;
+  /** Fingerprints of its pieces, by batch, as they're asked for. */
+  prints: Map<number, Promise<string[]>>;
 }
 
 /**
@@ -253,6 +268,9 @@ export async function hostRoom(
       return;
     }
     room.act(action);
+    if (action.kind === "seek") {
+      sharing.startOver();
+    }
     tell({ name, did: action.kind, ...(action.kind === "seek" && { position: room.state.position }) });
   };
   const keepPlaying = (name: string) => {
@@ -262,10 +280,49 @@ export async function hostRoom(
     }
   };
 
+  const sharing = new Sharing(() => performance.now());
+  /** Tells everyone whom to get the film from, and who may get it from them, if that has changed. */
+  const arrange = () => {
+    for (const [id, connection] of connections) {
+      const to = [...sharing.plan].filter(([, sources]) => sources.includes(id)).map(([guest]) => guest);
+      const message: ToGuest = { t: "share", from: [...(sharing.plan.get(id) ?? [])], to };
+      const text = JSON.stringify(message);
+      if (connection.isOpen && text !== (connection.shared ?? NOTHING_SHARED)) {
+        connection.shared = text;
+        send(connection.control, message);
+      }
+    }
+  };
+  const areLinked = (a: string, b: string) =>
+    (sharing.plan.get(a)?.includes(b) || sharing.plan.get(b)?.includes(a)) ?? false;
+  const sendPrints = async (control: RTCDataChannel, batch: number) => {
+    const { film, file, prints } = showing!;
+    const size = PRINTS_BATCH * PIECE;
+    if (batch * size >= film.size) {
+      return;
+    }
+    const found =
+      prints.get(batch) ??
+      file
+        .slice(batch * size, (batch + 1) * size)
+        .arrayBuffer()
+        .then((data) =>
+          Promise.all(
+            Array.from({ length: Math.ceil(data.byteLength / PIECE) }, (_, i) =>
+              printOf(new Uint8Array(data, i * PIECE, Math.min(PIECE, data.byteLength - i * PIECE))),
+            ),
+          ),
+        );
+    prints.set(batch, found);
+    send(control, { t: "prints", film: film.filmId, batch, prints: await found });
+  };
+
   const disconnect = (memberId: string) => {
     const connection = connections.get(memberId);
     connections.delete(memberId);
     connection?.peer.close();
+    sharing.leave(memberId);
+    arrange();
     room.leave(memberId);
   };
 
@@ -289,7 +346,10 @@ export async function hostRoom(
     const control = peer.pc.createDataChannel("control");
     const connection: Connection = { number, peer, control, isOpen: false, bytesSent: 0 };
     connections.set(member.id, connection);
-    serveFilm(peer.pc.createDataChannel("film"), () => showing);
+    serveFilm(
+      peer.pc.createDataChannel("film"),
+      () => showing && { film: showing.film, source: servableFile(showing.file) },
+    );
     control.onopen = () => {
       connection.isOpen = true;
       const film = showing?.film ?? null;
@@ -317,7 +377,40 @@ export async function hostRoom(
           return say(member.id, member.name, message.text);
         case "stats":
           connection.stats = message.stats;
+          // Near the end there's little left to load, which says nothing about how well it's going
+          if (showing && showing.player.duration - room.position > BUFFER_AHEAD_SECONDS) {
+            sharing.report(member.id, message.stats.ahead, message.paces);
+            arrange();
+          }
           return;
+        case "sharing":
+          sharing.join(member.id, message.canHelp, message.wantsHost);
+          return arrange();
+        case "peer":
+          return areLinked(member.id, message.to) && connections.has(message.to)
+            ? send(connections.get(message.to)!.control, {
+                t: "peer",
+                from: member.id,
+                link: message.link,
+                signal: message.signal,
+              })
+            : undefined;
+        case "apart":
+          if (sharing.plan.get(member.id)?.includes(message.id)) {
+            if (message.isBad) {
+              sharing.distrust(message.id);
+            } else {
+              sharing.keepApart(member.id, message.id);
+            }
+            arrange();
+          }
+          return;
+        case "prints":
+          return message.film === showing?.film.filmId
+            ? void sendPrints(control, message.batch).catch((error: unknown) =>
+                console.warn("[host] could not read the film", error),
+              )
+            : undefined;
         case "heir":
           lobby.setHeir(member.key, message.hash);
           return shareHeirs();
@@ -453,7 +546,8 @@ export async function hostRoom(
     follower.reset();
     const film: Film = before?.film ?? { filmId: randomId(8), name: file.name, size: file.size };
     room.changeFilm(film.filmId, player.duration, before?.position);
-    const next = (showing = { film, file, player });
+    const next = (showing = { film, file, player, prints: new Map() });
+    sharing.startOver();
     lastFilm = undefined;
     tracks = newTracks(tracks.hostTuning);
     addedLines = [];

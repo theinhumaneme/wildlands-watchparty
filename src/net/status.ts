@@ -34,6 +34,8 @@ export interface Status {
   entry?: EntryState | { at: "not-found" };
   /** Guests only: the connection to the host is gone, and the film stands still until it's back. */
   isHostGone?: boolean;
+  /** Guests only: whether they pass the film on, and whether they want it straight from the host. */
+  sharing?: { canHelp: boolean; wantsHost: boolean };
   /** Host only. */
   requests?: { key: string; name: string }[];
   /** Host only: why the room can't be used any more. */
@@ -86,6 +88,8 @@ export interface HostSession extends Session {
 
 export interface GuestSession extends Session {
   isHost: false;
+  /** Changes whether this guest passes the film on, or gets it straight from the host. */
+  share: (change: Partial<NonNullable<Status["sharing"]>>) => void;
   /** Ask to join again after being turned away, removed or told it's full. */
   askAgain: () => void;
 }

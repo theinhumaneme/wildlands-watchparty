@@ -25,7 +25,7 @@ export class Speed {
 /** The part of someone's stats that comes from their own video. */
 export function videoStats(video: HTMLVideoElement, { ahead, distance }: Follower): Stats {
   const droppedFrames = video.getVideoPlaybackQuality().droppedVideoFrames;
-  return { ahead, distance, droppedFrames, speed: null, isRelayed: null, roundTrip: null };
+  return { ahead, distance, droppedFrames, speed: null, isRelayed: null, roundTrip: null, from: null, upload: null };
 }
 
 export interface LinkStats {

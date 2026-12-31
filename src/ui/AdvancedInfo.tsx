@@ -1,10 +1,14 @@
-import type { Status } from "../net/status";
+import { isPhoneOrTablet } from "../device";
+import type { GuestSession, Status } from "../net/status";
 
 /** Details of the film and everyone's numbers, for finding out why it stalls. Nobody needs these to watch. */
 export function AdvancedInfo({
-  status: { stats, members = [], film, duration, convertedAudio, report },
+  status: { stats, members = [], film, duration, convertedAudio, report, sharing },
+  share,
 }: {
   status: Status;
+  /** Only guests have this. */
+  share: GuestSession["share"] | undefined;
 }) {
   if (!stats || !film || !duration) {
     return null;
@@ -41,6 +45,8 @@ export function AdvancedInfo({
               <th scope="col">Loaded ahead</th>
               <th scope="col">From the room</th>
               <th scope="col">Download</th>
+              <th scope="col">Film comes from</th>
+              <th scope="col">Passes on</th>
               <th scope="col">Connection</th>
               <th scope="col">Delay</th>
               <th scope="col">Dropped frames</th>
@@ -58,6 +64,10 @@ export function AdvancedInfo({
                     <td>{own.ahead.toFixed(0)} s</td>
                     <td>{(own.distance * 1000).toFixed(0)} ms</td>
                     <td>{own.speed === null ? "–" : megabits(own.speed)}</td>
+                    <td>
+                      <bdi>{members.find((member) => member.id === own.from)?.name ?? "–"}</bdi>
+                    </td>
+                    <td>{own.upload === null ? "–" : megabits(own.upload)}</td>
                     <td>{own.isRelayed === null ? "–" : own.isRelayed ? "Relayed" : "Direct"}</td>
                     <td>{own.roundTrip === null ? "–" : `${own.roundTrip.toFixed(0)} ms`}</td>
                     <td>{own.droppedFrames}</td>
@@ -72,6 +82,28 @@ export function AdvancedInfo({
         The film needs {megabits(film.size / duration)} per person. The host is sending {megabits(stats.upload)} in
         total.
       </p>
+      {share && sharing && (
+        <div className="choices">
+          <label>
+            <input
+              type="checkbox"
+              checked={sharing.wantsHost}
+              onChange={({ target }) => share({ wantsHost: target.checked })}
+            />
+            Get the film straight from the host
+          </label>
+          {!isPhoneOrTablet() && (
+            <label>
+              <input
+                type="checkbox"
+                checked={sharing.canHelp}
+                onChange={({ target }) => share({ canHelp: target.checked })}
+              />
+              Help send the film to others
+            </label>
+          )}
+        </div>
+      )}
     </details>
   );
 }

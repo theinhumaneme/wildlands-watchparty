@@ -113,6 +113,27 @@ and changing hosts is out of scope.
 - **Everyone's stats go to everyone**, without addresses. The film channel was limited to 1 and 2 Mbps in a test, and the
   stats showed 0.9–1.1 and 2.0–2.1. Chrome's own throttling doesn't affect WebRTC, so the test slows the host's sending.
 
+## Guests passing the film on
+
+The spec leaves this out. The owner asked for it, and accepted that guests can find out each other's IP address.
+
+- **The host decides who gets the film from whom** (`src/room/sharing.ts`). It sends three copies to five or more guests, two
+  to three or four, and one each to one or two. Everyone else has one main source and up to two backups. The host is
+  always the last resort.
+- **A guest passes the film on to one other, and to two once that goes well.** If someone keeps running low, their helper is
+  asked to do less for a minute. Right after a skip everyone is low, so nobody is blamed for 20 seconds.
+- **The film travels in pieces of 256 KB, checked against the host's SHA-256 fingerprints.** Guests only show or pass on what
+  matches. Whoever sends something else isn't used again. Checking a piece takes 0.13 ms.
+- **Helpers fetch what they're asked for**, so nobody needs the film first. They say so while they do, and are given up on
+  after 3 seconds of silence.
+- **Guests connect to each other through the host's control channel**, without the server, and never through a relay.
+- **People who are ready load only 12 seconds ahead while the film waits for others**, and Mediabunny's own reading ahead is
+  off, because it grew to 8 MB. Both used upload that others needed. The queue for sending is 256 KB instead of 1 MB, since
+  it has to empty before a skip's film can go out.
+- **Measured with ten people on one computer**, with the host limited to 8 Mbps and guests to 4 Mbps, and a 1.4 Mbps film: the
+  host sent 2.9 of 9 copies. After a skip everyone played on after 14 seconds, and after 26 without passing on. When a
+  helper left, the film didn't stop. It hasn't been tried between separate networks.
+
 ## File check and codec test
 
 - **The test clips are made by `scripts/make-codec-clips.sh`**: H.264, HEVC and 10-bit HEVC, about 20 KB each.

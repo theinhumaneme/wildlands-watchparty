@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FILM_HIGH_WATER, FILM_MAX_REQUEST } from "../../shared/constants";
-import { FilmReader, parseFilmRequest, serveFilm } from "../../src/net/film";
+import { FILM_HIGH_WATER, FILM_MAX_OPEN, FILM_MAX_REQUEST } from "../../shared/constants";
+import { FilmReader, parseFilmRequest, servableFile, serveFilm } from "../../src/net/film";
 
 /** One end of an in-memory data channel. Messages arrive in order, and count as waiting to be sent until they do. */
 class FakeChannel extends EventTarget {
@@ -39,7 +39,7 @@ function connect(file: Blob) {
   const guest = new FakeChannel();
   host.other = guest;
   guest.other = host;
-  serveFilm(host as unknown as RTCDataChannel, () => ({ film: { filmId: "film" }, file }));
+  serveFilm(host as unknown as RTCDataChannel, () => ({ film: { filmId: "film" }, source: servableFile(file) }));
   const reader = new FilmReader("film", file.size);
   reader.attach(guest as unknown as RTCDataChannel);
   return { host, guest, reader };
@@ -98,8 +98,8 @@ describe("film channel", () => {
     await expect.poll(() => host.sent.map(flagsOf)).toEqual([2, 2, 2]);
 
     host.sent = [];
-    host.bufferedAmount = FILM_HIGH_WATER + 1; // Keeps the first eight open
-    for (let r = 10; r < 19; r++) {
+    host.bufferedAmount = FILM_HIGH_WATER + 1; // Keeps the first ones open
+    for (let r = 10; r <= 10 + FILM_MAX_OPEN; r++) {
       ask({ r, film: "film", start: 0, end: 1 });
     }
     await expect.poll(() => host.sent.map(flagsOf)).toEqual([2]);

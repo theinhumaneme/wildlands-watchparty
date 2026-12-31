@@ -1,4 +1,5 @@
-import { CHAT_KEPT, CHAT_MAX, HEIRS_MAX, NAME_MAX, ROOM_SIZE } from "./constants";
+import { CHAT_KEPT, CHAT_MAX, HEIRS_MAX, NAME_MAX, PRINTS_BATCH, ROOM_SIZE } from "./constants";
+import { isPeerSignal, type PeerSignal } from "./entry";
 import { isChain, type Mandate } from "./signaling";
 import { isSubtitleLines, isTracks, type SubtitleLine, type Tracks } from "./tracks";
 import { array, boolean, either, integer, literal, number, object, optional, string, type Check } from "./validate";
@@ -63,6 +64,10 @@ export interface Stats {
   /** Film bytes per second, over the last few seconds. */
   speed: number | null;
   isRelayed: boolean | null;
+  /** The ID of whoever the film is coming from. */
+  from: string | null;
+  /** Film bytes per second passed on to others. */
+  upload: number | null;
   /** In milliseconds. */
   roundTrip: number | null;
 }
@@ -77,7 +82,15 @@ export type ToHost =
   | { t: "status"; film: string; status: MemberStatus }
   | { t: "keep-playing" }
   | { t: "chat"; text: string }
-  | { t: "stats"; stats: Stats }
+  /** With how long a piece of film takes from each guest who sends some, in milliseconds. */
+  | { t: "stats"; stats: Stats; paces: Pace[] }
+  /** Whether this guest passes the film on, and whether they want it straight from the host. */
+  | { t: "sharing"; canHelp: boolean; wantsHost: boolean }
+  /** For the guest `to`, about connection number `link` between the two. */
+  | { t: "peer"; to: string; link: number; signal: PeerSignal }
+  /** Can't connect to this guest, or got something from them that isn't the film. */
+  | { t: "apart"; id: string; isBad: boolean }
+  | { t: "prints"; film: string; batch: number }
   /** The hash of the token this guest would take over with. */
   | { t: "heir"; hash: string };
 
@@ -96,8 +109,18 @@ export type ToGuest =
   | { t: "cues"; film: string; lines: SubtitleLine[]; scanned: number }
   /** What this guest needs to take over if the host goes: why they may, and everyone who has been let in. */
   | { t: "deputy"; chain: Mandate[]; approved: Approved[] }
+  /** Whom to get the film from, best first and before the host, and who may get it from the receiver. */
+  | { t: "share"; from: string[]; to: string[] }
+  | { t: "peer"; from: string; link: number; signal: PeerSignal }
+  /** SHA-256 of each piece in a batch, as base64url. */
+  | { t: "prints"; film: string; batch: number; prints: string[] }
   /** Everyone's stats, by ID, and what the host sends in total, in bytes per second. */
   | { t: "stats"; people: (Stats & { id: string })[]; upload: number };
+
+export interface Pace {
+  id: string;
+  pace: number;
+}
 
 /** Someone who doesn't have to ask to come in, longest known first. */
 export interface Approved {
@@ -129,6 +152,8 @@ const stats = {
   droppedFrames: integer,
   speed: orNone(number),
   isRelayed: orNone(boolean),
+  from: orNone(id),
+  upload: orNone(number),
   roundTrip: orNone(number),
 };
 
@@ -141,7 +166,11 @@ export const isToHost: Check<ToHost> = either(
   object({ t: literal("status"), film: id, status: isStatus }),
   object({ t: literal("keep-playing") }),
   object({ t: literal("chat"), text: chatText }),
-  object({ t: literal("stats"), stats: object(stats) }),
+  object({ t: literal("stats"), stats: object(stats), paces: array(object({ id, pace: number }), ROOM_SIZE) }),
+  object({ t: literal("sharing"), canHelp: boolean, wantsHost: boolean }),
+  object({ t: literal("peer"), to: id, link: integer, signal: isPeerSignal }),
+  object({ t: literal("apart"), id, isBad: boolean }),
+  object({ t: literal("prints"), film: id, batch: integer }),
   object({ t: literal("heir"), hash: string(43, 43) }),
 ) as Check<ToHost>;
 
@@ -170,5 +199,8 @@ export const isToGuest: Check<ToGuest> = either(
     chain: isChain,
     approved: array(object({ key: string(200, 1), heir: orNone(string(43, 43)) }), HEIRS_MAX),
   }),
+  object({ t: literal("share"), from: array(id, ROOM_SIZE), to: array(id, ROOM_SIZE) }),
+  object({ t: literal("peer"), from: id, link: integer, signal: isPeerSignal }),
+  object({ t: literal("prints"), film: id, batch: integer, prints: array(string(43, 43), PRINTS_BATCH) }),
   object({ t: literal("stats"), people: array(object({ id, ...stats }), ROOM_SIZE), upload: number }),
 );

@@ -1,13 +1,9 @@
 import { useState, type DragEvent } from "react";
+import { isPhoneOrTablet } from "../device";
 import type { Status } from "../net/status";
 import { FileField } from "./FileField";
 import { Icon } from "./Icon";
 import { clockText } from "./Player";
-
-/** iPads say they are Macs, but Macs have no touchscreen. */
-export const isPhoneOrTablet = () =>
-  /Android|iPhone|iPad|iPod/.test(navigator.userAgent) ||
-  (navigator.userAgent.includes("Macintosh") && navigator.maxTouchPoints > 1);
 
 /** Where the film will be, until the host picks one. */
 export function PickFilm({ lastFilm, onPick }: { lastFilm: Status["lastFilm"]; onPick: (file: File) => void }) {

@@ -4,7 +4,16 @@
  *
  * Changed: streaming reads, cancellation, request limits and binary error replies.
  */
-import { FILM_CHUNK, FILM_HIGH_WATER, FILM_LOW_WATER, FILM_MAX_OPEN, FILM_MAX_REQUEST } from "../../shared/constants";
+import type { Bytes } from "../../shared/bytes";
+import {
+  FETCHING_INTERVAL,
+  FETCHING_LIMIT,
+  FILM_CHUNK,
+  FILM_HIGH_WATER,
+  FILM_LOW_WATER,
+  FILM_MAX_OPEN,
+  FILM_MAX_REQUEST,
+} from "../../shared/constants";
 import { either, integer, object, parseJson, string, type Check } from "../../shared/validate";
 
 /** `r` is the request ID and `end` is exclusive. Replies are binary frames, see `frame`. */
@@ -35,20 +44,41 @@ const isFilmRequest: Check<FilmRequest> = either(
 
 export const parseFilmRequest = (data: unknown): FilmRequest | null => parseJson(data, isFilmRequest, 1000);
 
-/** Answers one guest's film requests from the host's file, in the order they arrive. */
+/** Film that can be passed on, from a file or from pieces. */
+export interface Servable {
+  size: number;
+  /** `signal` says that the bytes aren't needed any more. */
+  bytes: (start: number, end: number, signal: AbortSignal) => Promise<Bytes>;
+}
+
+export const servableFile = (file: Blob): Servable => ({
+  size: file.size,
+  bytes: async (start, end) => new Uint8Array(await file.slice(start, end).arrayBuffer()),
+});
+
+/** Answers one guest's film requests, in the order they arrive. */
 export function serveFilm(
   channel: RTCDataChannel,
-  current: () => { film: { filmId: string }; file: Blob } | undefined,
+  current: () => { film: { filmId: string }; source: Servable } | undefined,
+  /** Called with the size of everything that is sent. */
+  onSent: (bytes: number) => void = () => undefined,
 ): void {
-  const open = new Set<number>();
+  const open = new Map<number, AbortController>();
   let queue = Promise.resolve();
   channel.bufferedAmountLowThreshold = FILM_LOW_WATER;
 
-  const reply = async ({ r, file, start, end }: { r: number; file: Blob; start: number; end: number }) => {
+  interface Reply {
+    r: number;
+    source: Servable;
+    start: number;
+    end: number;
+    first: Promise<Bytes>;
+  }
+  const reply = async ({ r, source, start, end, first }: Reply) => {
     const wanted = () => open.has(r) && channel.readyState === "open";
     for (let position = start; position < end && wanted(); position += DISK_READ) {
       const blockEnd = Math.min(position + DISK_READ, end);
-      const block = new Uint8Array(await file.slice(position, blockEnd).arrayBuffer());
+      const block = await (position === start ? first : source.bytes(position, blockEnd, open.get(r)!.signal));
       for (let offset = 0; offset < block.byteLength; offset += FILM_CHUNK) {
         await drained(channel);
         if (!wanted()) {
@@ -57,6 +87,7 @@ export function serveFilm(
         const data = block.subarray(offset, offset + FILM_CHUNK);
         const last = position + offset + data.byteLength === end;
         channel.send(frame(r, last ? FLAG_LAST : 0, data));
+        onSent(data.byteLength);
       }
     }
   };
@@ -67,21 +98,38 @@ export function serveFilm(
       return;
     }
     if ("cancel" in request) {
+      open.get(request.cancel)?.abort();
       open.delete(request.cancel);
       return;
     }
     const { r, start } = request;
-    const { film, file } = current() ?? {};
-    const end = Math.min(request.end, start + FILM_MAX_REQUEST, file?.size ?? 0);
-    if (!file || request.film !== film?.filmId || start >= end || open.size >= FILM_MAX_OPEN || open.has(r)) {
+    const { film, source } = current() ?? {};
+    const end = Math.min(request.end, start + FILM_MAX_REQUEST, source?.size ?? 0);
+    if (!source || request.film !== film?.filmId || start >= end || open.size >= FILM_MAX_OPEN || open.has(r)) {
       channel.send(frame(r, FLAG_ERROR));
       return;
     }
-    open.add(r);
+    const abort = new AbortController();
+    open.set(r, abort);
+    // Several can be on their way at once, but they're sent in order
+    const first = source.bytes(start, Math.min(start + DISK_READ, end), abort.signal);
+    first.catch(() => undefined); // Reported below
+    // Someone passing the film on may have to get it first, which is no reason to give up on them
+    let ticks = 0;
+    const timer = setInterval(() => {
+      if (channel.readyState === "open" && ++ticks * FETCHING_INTERVAL < FETCHING_LIMIT) {
+        channel.send(frame(r, 0));
+      }
+    }, FETCHING_INTERVAL);
+    const stopTelling = () => clearInterval(timer);
+    first.then(stopTelling, stopTelling);
     queue = queue
-      .then(() => reply({ r, file, start, end }))
+      .then(() => reply({ r, source, start, end, first }))
       .catch((error: unknown) => {
-        console.error("[film] could not read the file", error);
+        if (abort.signal.aborted) {
+          return;
+        }
+        console.warn("[film] could not pass on a part of the film", error);
         if (channel.readyState === "open") {
           channel.send(frame(r, FLAG_ERROR));
         }
@@ -115,13 +163,16 @@ interface OpenRead {
   requestEnd: number;
 }
 
-/** Reads the host's film. Reads outlive a lost connection: the next one asks for the bytes still missing. */
+/** Shared, so that an answer about an earlier film can't be mistaken for one about this film. */
+let nextId = 0;
+
+/** Reads the film from one other person. Reads outlive a lost connection: the next one asks for the bytes still missing. */
 export class FilmReader {
   private readonly reads = new Map<number, OpenRead>();
   private channel?: RTCDataChannel;
-  private nextId = 0;
-  /** Film bytes that have arrived so far. */
+  /** Film bytes that have arrived so far, and when the last ones did. */
   received = 0;
+  heardAt = -Infinity;
 
   constructor(
     private readonly filmId: string,
@@ -164,7 +215,7 @@ export class FilmReader {
   }
 
   private request(read: OpenRead): void {
-    read.id = this.nextId++;
+    read.id = nextId++;
     read.requestEnd = Math.min(read.position + FILM_MAX_REQUEST, read.end);
     this.reads.set(read.id, read);
     this.send({ r: read.id, film: this.filmId, start: read.position, end: read.requestEnd });
@@ -191,6 +242,7 @@ export class FilmReader {
     const flags = view.getUint32(4);
     const read = this.reads.get(id);
     this.received += data.byteLength - HEADER_BYTES;
+    this.heardAt = performance.now();
     if (!read) {
       return; // Canceled while this was on its way
     }
@@ -198,7 +250,7 @@ export class FilmReader {
     const failed = (flags & FLAG_ERROR) !== 0 || read.position + bytes.byteLength > read.requestEnd;
     if (failed) {
       this.reads.delete(id);
-      read.controller.error(new Error("The host could not send this part of the film"));
+      read.controller.error(new Error("This part of the film could not be sent"));
       return;
     }
     if (bytes.byteLength > 0) {

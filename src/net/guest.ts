@@ -1,6 +1,12 @@
 import { CustomSource } from "mediabunny";
 import { hashToken, toBase64Url } from "../../shared/bytes";
-import { SAVE_INTERVAL, STATS_INTERVAL, TAKEOVER_AFTER } from "../../shared/constants";
+import {
+  BUFFER_AHEAD_SECONDS,
+  SAVE_INTERVAL,
+  STATS_INTERVAL,
+  TAKEOVER_AFTER,
+  WAITING_AHEAD_SECONDS,
+} from "../../shared/constants";
 import {
   isToGuest,
   type Film,
@@ -24,7 +30,9 @@ import { HostClock, positionAt } from "../room/clock";
 import { Entry } from "../room/entry";
 import { Follower, FOLLOW_INTERVAL } from "../room/follow";
 import { SubtitleLines } from "../room/lines";
-import { FilmReader } from "./film";
+import { isPhoneOrTablet } from "../device";
+import { Links } from "./links";
+import { FilmPieces } from "./pieces";
 import { Peer } from "./peer";
 import { Signaling } from "./signaling";
 import { readLink, Speed, videoStats } from "./stats";
@@ -43,6 +51,8 @@ interface Connection {
   number: number;
   /** The host's public key, as base64url. */
   hostKey: string;
+  /** For connecting to other guests, so without relays. */
+  iceServers: RTCIceServer[];
   peer: Peer;
   control?: RTCDataChannel;
   /** The host's clock starts over when its page is refreshed, so every connection measures it anew. */
@@ -53,7 +63,7 @@ interface Connection {
 /** What to play right now, and how. Stays in place while a lost connection is being replaced. */
 interface Showing {
   film: Film;
-  reader: FilmReader;
+  reader: FilmPieces;
   player: FilmPlayer;
   isStarted: boolean;
   /** How it's going until it has started. */
@@ -91,6 +101,10 @@ export async function joinRoom(
   /** When to try taking over, while there's no connection to the host. */
   let claimAt: number | undefined;
   let isClosed = false;
+  let sharing = { canHelp: !isPhoneOrTablet(), wantsHost: false };
+  let links: Links | undefined;
+  let passedOn = 0;
+  const upload = new Speed();
   let speed = new Speed();
   let askSoon: ReturnType<typeof setTimeout> | undefined;
 
@@ -145,9 +159,16 @@ export async function joinRoom(
 
   const sendStats = async () => {
     const current = connection;
-    if (current && showing?.isStarted) {
+    const reader = showing?.isStarted ? showing.reader : undefined;
+    if (current && reader) {
       const { isRelayed, roundTrip } = await readLink(current.peer.pc);
-      send({ t: "stats", stats: { ...videoStats(video, follower), speed: speed.perSecond, isRelayed, roundTrip } });
+      upload.add(performance.now(), passedOn);
+      const own = { speed: speed.perSecond, isRelayed, roundTrip, from: reader.lastFrom ?? HOST_ID };
+      send({
+        t: "stats",
+        stats: { ...videoStats(video, follower), ...own, upload: upload.perSecond },
+        paces: reader.paces,
+      });
     }
   };
 
@@ -245,6 +266,8 @@ export async function joinRoom(
 
   const leave = () => {
     clearTimeout(askSoon);
+    links?.close();
+    links = undefined;
     connection?.peer.close();
     showing?.player.stop();
     connection = state = showing = undefined;
@@ -281,7 +304,15 @@ export async function joinRoom(
     filmId = next.filmId;
     state = next;
     onStatus({ wantPlaying: state.wantPlaying, waitingFor: state.waitingFor });
+    limitAhead();
     followNow();
+  };
+
+  /** Whoever the film waits for needs the upload more than those who could go on. */
+  const limitAhead = () => {
+    if (showing) {
+      showing.player.aheadLimit = state?.waitingFor.length ? WAITING_AHEAD_SECONDS : BUFFER_AHEAD_SECONDS;
+    }
   };
 
   const showFilm = async (channel: RTCDataChannel, { clock }: Connection, film: Film) => {
@@ -296,13 +327,22 @@ export async function joinRoom(
     showing?.player.stop();
     follower.reset();
     speed = new Speed();
-    const reader = new FilmReader(film.filmId, film.size);
+    const { filmId, size } = film;
+    const reader = new FilmPieces({
+      filmId,
+      size,
+      sources: () => links?.sources ?? [],
+      isHelping: () => links?.isHelping ?? false,
+      askPrints: (batch) => send({ t: "prints", film: filmId, batch }),
+      onBad: (id) => send({ t: "apart", id, isBad: true }),
+      now: () => performance.now(),
+    });
     reader.attach(channel);
     const player = new FilmPlayer({
       source: new CustomSource({
         getSize: () => reader.size,
         read: (start, end) => reader.read(start, end),
-        prefetchProfile: "network",
+        prefetchProfile: "none", // `FilmPieces` reads ahead, and not as far, which leaves more upload for others
         handleUnhandledError: (error) => {
           // A canceled read has already been dealt with by whoever canceled it
           if (!(error instanceof DOMException && error.name === "AbortError")) {
@@ -315,6 +355,7 @@ export async function joinRoom(
       onError: fail,
     });
     const next = (showing = { film, reader, player, isStarted: false, status: "checking" } as Showing);
+    limitAhead();
     reportStatus();
     onStatus({ message: "Loading the film.", error: false });
     try {
@@ -363,6 +404,7 @@ export async function joinRoom(
     const current: Connection = {
       number,
       hostKey,
+      iceServers: iceServers.filter(({ urls }) => [urls].flat().every((url) => url.startsWith("stun:"))),
       peer,
       clock: new HostClock(),
       filmChannel: Promise.withResolvers<RTCDataChannel>(),
@@ -403,6 +445,14 @@ export async function joinRoom(
           error: false,
         });
         setHostGone(false);
+        links?.close(); // The host arranges them anew
+        links = new Links({
+          iceServers: from.iceServers,
+          send,
+          current: () => showing && { film: showing.film, source: showing.reader },
+          onSent: (bytes) => (passedOn += bytes),
+        });
+        send({ t: "sharing", ...sharing });
         if (!film || !message.state) {
           return putFilmAway();
         }
@@ -416,6 +466,14 @@ export async function joinRoom(
         messages = withMessages(messages, message.messages);
         onStatus({ chat: messages });
         return save();
+      case "share":
+        return links?.arrange(message.from, message.to);
+      case "peer":
+        return links?.signal(message.from, message.link, message.signal);
+      case "prints":
+        return message.film === showing?.film.filmId
+          ? showing.reader.addPrints(message.batch, message.prints)
+          : undefined;
       case "deputy":
         return save({ chain: message.chain, approved: message.approved });
       case "stats":
@@ -443,6 +501,7 @@ export async function joinRoom(
     }
   };
 
+  onStatus({ sharing });
   if (room.isIn) {
     onStatus({ chat: messages });
   }
@@ -513,6 +572,7 @@ export async function joinRoom(
     timers.forEach(clearInterval);
     clearTimeout(askSoon);
     signaling.close();
+    links?.close();
     connection?.peer.close();
     showing?.player.stop();
   };
@@ -535,6 +595,11 @@ export async function joinRoom(
       ownTuning = { ...ownTuning, ...change };
       onStatus({ ownTuning });
       playWantedDelay();
+    },
+    share: (change) => {
+      sharing = { ...sharing, ...change };
+      onStatus({ sharing });
+      send({ t: "sharing", ...sharing });
     },
     lines: () => lines,
     say: (text) => send({ t: "chat", text }),

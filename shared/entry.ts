@@ -46,21 +46,19 @@ const nonce = string(43, 16);
 const line = string(1000);
 const nullable = <T>(check: Check<T>) => optional(either(check, literal(null)));
 
-const isSignal: Check<Signal> = object({
-  kind: literal("signal"),
-  conn: integer,
-  signal: object({
-    sdp: optional(object({ type: literal("offer", "answer"), sdp: string(32 * 1024) })),
-    ice: optional(
-      object({
-        candidate: line,
-        sdpMid: nullable(line),
-        sdpMLineIndex: nullable(integer),
-        usernameFragment: nullable(line),
-      }),
-    ),
-  }),
+export const isPeerSignal: Check<PeerSignal> = object({
+  sdp: optional(object({ type: literal("offer", "answer"), sdp: string(32 * 1024) })),
+  ice: optional(
+    object({
+      candidate: line,
+      sdpMid: nullable(line),
+      sdpMLineIndex: nullable(integer),
+      usernameFragment: nullable(line),
+    }),
+  ),
 });
+
+const isSignal: Check<Signal> = object({ kind: literal("signal"), conn: integer, signal: isPeerSignal });
 
 const isName: Check<string> = (value): value is string => string(NAME_MAX, 1)(value) && value === cleanName(value);
 

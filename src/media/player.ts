@@ -420,6 +420,9 @@ export class FilmPlayer {
     }
   }
 
+  /** How far to load ahead, in seconds. */
+  aheadLimit = BUFFER_AHEAD_SECONDS;
+
   private async waitForRoom(current: () => boolean): Promise<void> {
     for (let waits = 0; current(); waits++) {
       const now = this.video.currentTime;
@@ -427,7 +430,7 @@ export class FilmPlayer {
         this.bytesAhead -= this.ahead.shift()!.bytes;
       }
       // Counts what's been read, not what the browser has finished loading, which can be far behind
-      if (this.runEnd - now < BUFFER_AHEAD_SECONDS && this.bytesAhead < BUFFER_AHEAD_BYTES) {
+      if (this.runEnd - now < this.aheadLimit && this.bytesAhead < BUFFER_AHEAD_BYTES) {
         return;
       }
       // Some browsers silently drop film they can't start from, such as Firefox with HEVC that has few full key frames

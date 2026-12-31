@@ -1,11 +1,12 @@
 import { useEffect, useState, type RefObject } from "react";
+import { isPhoneOrTablet } from "../device";
 import type { HostSession, RoomSession, Status } from "../net/status";
 import { AdvancedInfo } from "./AdvancedInfo";
 import { Chat } from "./Chat";
 import { Confirm } from "./Confirm";
 import { FileField } from "./FileField";
 import { People, YourRole } from "./People";
-import { isPhoneOrTablet, PickFilm } from "./PickFilm";
+import { PickFilm } from "./PickFilm";
 import { Player, StatusLine } from "./Player";
 import { useKeepOpen } from "./useKeepOpen";
 
@@ -66,7 +67,7 @@ export function Room({ video, session, status, started }: RoomProps) {
           </div>
         )}
       </div>
-      {isIn && <AdvancedInfo status={status} />}
+      {isIn && <AdvancedInfo status={status} share={session.isHost ? undefined : session.share} />}
       {isIn && host && (
         <section className="settings" aria-labelledby="settings">
           <h2 id="settings" className="hidden-label">

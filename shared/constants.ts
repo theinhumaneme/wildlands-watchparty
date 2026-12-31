@@ -15,18 +15,46 @@ export const RESUME_BUFFER = 5;
 /** Film loaded ahead of the playhead: whichever limit is reached first. */
 export const BUFFER_AHEAD_SECONDS = 30;
 export const BUFFER_AHEAD_BYTES = 80 * 1024 * 1024;
+/** The same while the film waits for someone, so that they get the upload first. More than `AHEAD_LOW`. */
+export const WAITING_AHEAD_SECONDS = 12;
 /** Film kept behind the playhead, in seconds. */
 export const BUFFER_BEHIND = 30;
 
 /** Largest range one film request may ask for. */
 export const FILM_MAX_REQUEST = 8 * 1024 * 1024;
 /** Film requests a guest may have open at once. */
-export const FILM_MAX_OPEN = 8;
+export const FILM_MAX_OPEN = 16;
+/** Guests pass the film on in pieces of this size, and check each one. */
+export const PIECE = 256 * 1024;
+/** Pieces asked for at once from the host and from a guest, and read ahead of what's needed. */
+export const PIECES_OPEN = 8;
+export const PIECES_OPEN_GUEST = 4;
+export const PIECES_AHEAD = 4;
+/** Pieces kept for passing on, in bytes, and by those who don't. */
+export const PIECES_KEPT = 64 * 1024 * 1024;
+export const PIECES_KEPT_ALONE = 4 * 1024 * 1024;
+/** How long a guest who owes a piece may send nothing before someone else is asked, and how long they're then left alone, in ms. */
+export const PIECE_LIMIT = 3000;
+export const PIECE_REST = 10_000;
+/** How often a guest who is still fetching a piece says so, and how long that helps, in milliseconds. */
+export const FETCHING_INTERVAL = 1000;
+export const FETCHING_LIMIT = 10_000;
+/** Fingerprints of pieces that are sent at once. */
+export const PRINTS_BATCH = 32;
+/** The most people one guest passes the film on to, and how many others each guest can fall back on. */
+export const HELPS_MAX = 2;
+export const BACKUPS = 2;
+/** Seconds loaded ahead below which someone isn't getting the film fast enough, and above which they are. */
+export const AHEAD_LOW = 10;
+export const AHEAD_GOOD = 15;
+/** How long a guest has to do well before helping one more, and rests after not keeping up, in milliseconds. */
+export const HELP_GROW = 15_000;
+export const HELP_REST = 60_000;
 /** Film bytes carried by one data channel message. Stays under every browser's message size limit. */
 export const FILM_CHUNK = 60 * 1024;
 /** Stop sending above this much unsent data, and resume below the lower mark. */
-export const FILM_HIGH_WATER = 1024 * 1024;
-export const FILM_LOW_WATER = 256 * 1024;
+export const FILM_HIGH_WATER = 256 * 1024;
+export const FILM_LOW_WATER = 128 * 1024;
 
 /** People in a room, including the host. */
 export const ROOM_SIZE = 10;
