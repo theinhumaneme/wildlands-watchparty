@@ -9,15 +9,10 @@ These need real films, devices and networks. Note what fails and in which browse
 3. Try your typical MKVs, including HEVC, one with AC-3 or DTS sound, and at least one Blu-ray copy. In each, seek around
    about ten times. Look for: no sound, lips out of sync, blocky picture, or a seek that never resumes.
 
-## 2. A private address for other devices
+## 2. The live site for other devices
 
-Phones and other computers need HTTPS, and this build has no protection of its own. Put it behind a login:
-
-1. Run `npx wrangler deploy`. It gets no address yet, on purpose.
-2. In the Cloudflare dashboard, set up an Access application for this Worker's `workers.dev` address, and allow only your
-   and your friends' email addresses.
-3. Turn on the Worker's `workers.dev` address there, and check in a private window that it asks for a login first.
-   Turn it off again when you finish. Deploying again also turns it off.
+Use the deployed address (see the README) on phones and other computers. It has no login and no approval yet, so anyone
+with a room's link can watch. Send links privately, and close the host's tab when you finish.
 
 ## 3. Real conditions
 

@@ -35,7 +35,7 @@ export function App() {
 
   return (
     <main>
-      <h1>Watch Party</h1>
+      <h1>Wildlands</h1>
       {!status && joiningRoom && <button onClick={() => join(joiningRoom)}>Join</button>}
       {!status && !joiningRoom && (
         <label>

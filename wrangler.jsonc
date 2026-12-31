@@ -1,10 +1,9 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "watch-party",
+  "name": "wildlands",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-10",
-  // No public address until someone chooses one. See README.md
-  "workers_dev": false,
+  "workers_dev": true,
   "preview_urls": false,
   "assets": {
     "directory": "dist",

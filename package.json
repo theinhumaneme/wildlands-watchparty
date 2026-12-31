@@ -1,9 +1,10 @@
 {
-  "name": "watch-party",
+  "name": "wildlands",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "deploy": "npm run build && wrangler deploy",
     "dev": "vite build && wrangler dev",
     "build": "tsc -p . && tsc -p worker && vite build",
     "typecheck": "tsc -p . && tsc -p worker",

@@ -11,6 +11,12 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 | Mediabunny copies the video after a seek (section 8) | **Yes.** `Conversion` copied H.264 when trimmed between key frames. We don't use `Conversion` though, see below. |
 | Audio stays in sync after a seek (section 8) | **Yes.** Within 70 ms in every run, usually within 30 ms, over ten random seeks each in six films in Chrome. In Firefox the sync was measured after two seeks in each film. WebKit doesn't let a page measure this sound, so there only the picture was checked. |
 
+## Deployment
+
+- **Public before milestone 2.** The spec keeps the milestone 1 build off public addresses. On 2026-12-31 the owner chose
+  to deploy it anyway, under the name Wildlands. Until milestone 2, the server can read connection setup messages, and
+  anyone with a room's link gets in without being approved.
+
 ## Player
 
 - **Built from packets, not `Conversion`.** After a trim, `Conversion` starts its output at a negative time (−4.9 s in our
