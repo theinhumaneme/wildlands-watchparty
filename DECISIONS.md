@@ -14,8 +14,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 ## Deployment
 
 - **Public before milestone 2.** The spec keeps the milestone 1 build off public addresses. On 2026-12-31 the owner chose
-  to deploy it anyway, under the name Wildlands. In that build the server can read connection setup messages, and anyone
-  with a room's link gets in without being approved. Deploying milestone 2 fixes both.
+  to deploy it anyway, under the name Wildlands. In that build the server could read connection setup messages, and anyone
+  with a room's link got in without being approved. Milestone 2, deployed the same day, fixed both.
 
 ## Joining and encryption
 
