@@ -2,10 +2,11 @@ import { useState, type DragEvent } from "react";
 import type { Status } from "../net/status";
 import { FileField } from "./FileField";
 import { Icon } from "./Icon";
-import { clockText } from "./Player";
+import { clockText, StatusLine } from "./Player";
 
 /** Where the film will be, until the host picks one. */
-export function PickFilm({ lastFilm, onPick }: { lastFilm: Status["lastFilm"]; onPick: (file: File) => void }) {
+export function PickFilm({ status, onPick }: { status: Status; onPick: (file: File) => void }) {
+  const { lastFilm } = status;
   const [isOver, setIsOver] = useState(false);
 
   const onDrag = (event: DragEvent) => {
@@ -33,6 +34,7 @@ export function PickFilm({ lastFilm, onPick }: { lastFilm: Status["lastFilm"]; o
         </strong>
         <span>or drop it here. MP4 or MKV file.</span>
       </FileField>
+      <StatusLine status={status} />
       {lastFilm && (
         <p>
           Choose your copy of <bdi>{lastFilm.name}</bdi> to go on from {clockText(lastFilm.position)}. Any other film
