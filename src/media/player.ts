@@ -13,6 +13,7 @@ import {
   AudioSampleSource,
   canEncodeAudio,
   EncodedAudioPacketSource,
+  type EncodedPacket,
   EncodedPacketSink,
   EncodedVideoPacketSource,
   Input,
@@ -56,6 +57,7 @@ export interface FilmPlayerOptions {
 /** Packets of one track, in decode order, already in a form the output accepts. */
 interface TrackFeed {
   timestamp: number;
+  bytes: number;
   add: () => Promise<void>;
 }
 
@@ -83,8 +85,11 @@ export class FilmPlayer {
   /** The span of film the current run has read, in seconds. */
   private runStart = 0;
   private runEnd = 0;
-  /** Loaded fragments, used to limit how many bytes are held ahead. */
-  private fragments: { start: number; bytes: number }[] = [];
+  /** Packets read but not played yet, and their total size, used to limit how much is held. */
+  private ahead: { timestamp: number; bytes: number }[] = [];
+  private bytesAhead = 0;
+  /** Loaded key frames this browser can start from, in seconds. */
+  private startPoints: number[] = [];
   /** Source buffer operations must not overlap, so they wait for each other here. */
   private bufferQueue: Promise<void> = Promise.resolve();
 
@@ -203,9 +208,13 @@ export class FilmPlayer {
       }
       buffer.remove(0, Infinity);
     });
-    this.fragments = [];
+    this.ahead = [];
+    this.bytesAhead = 0;
+    this.startPoints = [];
 
     const packets = new EncodedPacketSink(this.videoTrack);
+    // Chrome can't start from every key frame in the file: H.264 "open GOP" films have some that it treats as
+    // ordinary frames. Checking them gives the last one that this browser really can start from.
     const checked = { verifyKeyPackets: true };
     const keyPacket =
       (await packets.getKeyPacket(time, checked)) ?? (await packets.getFirstKeyPacket(checked));
@@ -221,17 +230,15 @@ export class FilmPlayer {
     }
 
     const output = new Output({
-      format: new Mp4OutputFormat({
-        fastStart: "fragmented",
-        onMoof: (_data, _position, start) => this.fragments.push({ start, bytes: 0 }),
-      }),
+      format: new Mp4OutputFormat({ fastStart: "fragmented" }),
       target: new AppendOnlyStreamTarget(
         new WritableStream<Uint8Array>({ write: (chunk) => this.append(chunk, current) }),
       ),
     });
     const videoSource = new EncodedVideoPacketSource(this.videoTrack.codec!);
     output.addVideoTrack(videoSource, { rotation: this.videoTrack.rotation });
-    const feeds = [videoFeed(this.videoTrack, videoSource, packets, keyPacket)];
+    const onStartPoint = (timestamp: number) => this.startPoints.push(timestamp);
+    const feeds = [videoFeed(this.videoTrack, videoSource, packets, keyPacket, onStartPoint)];
     if (this.audio) {
       const { source, feed } = audioFeed(this.audio, keyPacket.timestamp);
       output.addAudioTrack(source);
@@ -254,9 +261,12 @@ export class FilmPlayer {
         if (!head || head.done) {
           break;
         }
+        const { timestamp, bytes, add } = head.value;
         await this.waitForRoom(current);
-        await head.value.add();
-        this.runEnd = Math.max(this.runEnd, head.value.timestamp);
+        await add();
+        this.runEnd = Math.max(this.runEnd, timestamp);
+        this.ahead.push({ timestamp, bytes });
+        this.bytesAhead += bytes;
         if (current()) {
           heads[next] = await feeds[next]!.next();
         }
@@ -277,10 +287,6 @@ export class FilmPlayer {
   }
 
   private async append(chunk: Uint8Array, current: () => boolean): Promise<void> {
-    const fragment = this.fragments.at(-1);
-    if (fragment) {
-      fragment.bytes += chunk.byteLength;
-    }
     await this.removeBehind(BUFFER_BEHIND);
     while (current()) {
       try {
@@ -304,12 +310,11 @@ export class FilmPlayer {
   private async waitForRoom(current: () => boolean): Promise<void> {
     while (current()) {
       const now = this.video.currentTime;
-      const secondsAhead = this.loadedUntil(now) - now;
-      const bytesAhead = this.fragments.reduce(
-        (total, { start, bytes }) => (start > now ? total + bytes : total),
-        0,
-      );
-      if (secondsAhead < BUFFER_AHEAD_SECONDS && bytesAhead < BUFFER_AHEAD_BYTES) {
+      while (this.ahead[0] && this.ahead[0].timestamp < now) {
+        this.bytesAhead -= this.ahead.shift()!.bytes;
+      }
+      // Counts what's been read, not what the browser has finished loading, which can be far behind
+      if (this.runEnd - now < BUFFER_AHEAD_SECONDS && this.bytesAhead < BUFFER_AHEAD_BYTES) {
         return;
       }
       await sleep(250);
@@ -317,12 +322,13 @@ export class FilmPlayer {
   }
 
   private async removeBehind(seconds: number): Promise<void> {
-    const end = this.video.currentTime - seconds;
-    const buffered = this.sourceBuffer.buffered;
-    // Removing in steps of a few seconds avoids doing it on every append
-    if (buffered.length > 0 && end - buffered.start(0) > Math.min(seconds, 5)) {
+    const limit = this.video.currentTime - seconds;
+    // Removing a frame also removes every later one that depends on it, so stop at a start point
+    const end = this.startPoints.findLast((timestamp) => timestamp <= limit);
+    const { buffered } = this.sourceBuffer;
+    if (end !== undefined && buffered.length > 0 && buffered.start(0) < end - GAP_TOLERANCE) {
       await this.useBuffer((buffer) => buffer.remove(0, end));
-      this.fragments = this.fragments.filter(({ start }) => start > end - BUFFER_BEHIND);
+      this.startPoints = this.startPoints.filter((timestamp) => timestamp >= end);
     }
   }
 
@@ -398,13 +404,18 @@ async function* videoFeed(
   track: InputVideoTrack,
   source: EncodedVideoPacketSource,
   packets: EncodedPacketSink,
-  from: Parameters<EncodedPacketSink["packets"]>[0] & {},
+  from: EncodedPacket,
+  onStartPoint: (timestamp: number) => void,
 ): AsyncGenerator<TrackFeed, void> {
   const meta = { decoderConfig: (await track.getDecoderConfig()) ?? undefined };
-  for await (const packet of packets.packets(from, undefined, { verifyKeyPackets: true })) {
+  // Unchecked, so that key frames Chrome can't start from still end a fragment. Otherwise it could go on forever.
+  for await (const packet of packets.packets(from)) {
     // Frames shown before the first key frame depend on film we skipped
     if (packet.timestamp >= from.timestamp) {
-      yield { timestamp: packet.timestamp, add: () => source.add(packet, meta) };
+      if (packet.type === "key" && (await track.determinePacketType(packet)) === "key") {
+        onStartPoint(packet.timestamp);
+      }
+      yield { timestamp: packet.timestamp, bytes: packet.byteLength, add: () => source.add(packet, meta) };
     }
   }
   source.close();
@@ -438,7 +449,7 @@ async function* copiedAudioFeed(
     for await (const packet of packets.packets(first)) {
       // Audio before zero is encoder padding and must not be heard
       if (packet.timestamp >= 0) {
-        yield { timestamp: packet.timestamp, add: () => source.add(packet, meta) };
+        yield { timestamp: packet.timestamp, bytes: packet.byteLength, add: () => source.add(packet, meta) };
       }
     }
   }
@@ -452,7 +463,7 @@ async function* convertedAudioFeed(
 ): AsyncGenerator<TrackFeed, void> {
   for await (const sample of new AudioSampleSink(track).samples(from)) {
     try {
-      yield { timestamp: sample.timestamp, add: () => source.add(sample) };
+      yield { timestamp: sample.timestamp, bytes: 0, add: () => source.add(sample) }; // Its size is negligible
     } finally {
       sample.close(); // Also reached when a restart drops the sample before it's used
     }

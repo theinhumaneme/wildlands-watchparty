@@ -5,7 +5,7 @@ const port = 8799;
 export default defineConfig({
   testDir: "test/e2e",
   timeout: 90_000,
-  workers: 5,
+  workers: 4,
   fullyParallel: true,
   use: {
     baseURL: `http://localhost:${port}`,

@@ -4,7 +4,7 @@ import { expect, type Browser, type Page } from "@playwright/test";
 export const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/media/${name}`, import.meta.url));
 
 /** Hosts a film in one browser profile and joins from another. */
-export async function openRoom(browser: Browser, file: string, prepare?: (page: Page) => Promise<void>) {
+export async function openRoom(browser: Browser, file: string, prepare?: (page: Page) => Promise<unknown>) {
   const host = await (await browser.newContext()).newPage();
   const guest = await (await browser.newContext()).newPage();
   for (const [name, page] of Object.entries({ host, guest })) {
@@ -101,7 +101,7 @@ export function expectInSync(flashes: Awaited<ReturnType<typeof measureSync>>): 
   const heard = flashes.filter(({ beepOffset }) => beepOffset !== null && Math.abs(beepOffset) < 500);
   expect(heard.length, `flashes with a beep: ${JSON.stringify(flashes)}`).toBeGreaterThan(0);
   for (const { label, mediaTime, beepOffset } of heard) {
-    expect(Math.abs(mediaTime - label)).toBeLessThan(0.1);
+    expect(Math.abs(mediaTime - label)).toBeLessThan(1 / 24);
     expect(Math.abs(beepOffset!)).toBeLessThan(100);
   }
 }
