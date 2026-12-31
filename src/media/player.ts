@@ -451,13 +451,11 @@ async function* convertedAudioFeed(
   from: number,
 ): AsyncGenerator<TrackFeed, void> {
   for await (const sample of new AudioSampleSink(track).samples(from)) {
-    yield {
-      timestamp: sample.timestamp,
-      add: async () => {
-        await source.add(sample);
-        sample.close();
-      },
-    };
+    try {
+      yield { timestamp: sample.timestamp, add: () => source.add(sample) };
+    } finally {
+      sample.close(); // Also reached when a restart drops the sample before it's used
+    }
   }
   source.close();
 }
