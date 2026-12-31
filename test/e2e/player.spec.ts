@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import {
+  currentTime,
   expectInSync,
   expectPlaying,
   expectRightPicture,
@@ -12,7 +13,6 @@ import {
 
 for (const { file } of [...films, { file: "h264-opengop.mkv" }, { file: "h264-gop45.mkv" }]) {
   test(`${file} plays and seeks for the host alone`, async ({ browser, browserName }) => {
-    test.skip(browserName === "firefox" && file.startsWith("hevc"), "Firefox can't seek in it, see the test below");
     const page = await openPage(browser, "host");
     await openFilm(page, file);
     await page.getByRole("button", { name: "Play" }).click();
@@ -36,14 +36,40 @@ for (const { file } of [...films, { file: "h264-opengop.mkv" }, { file: "h264-go
   });
 }
 
-test("a film the browser can't start from says so", async ({ browser, browserName }) => {
-  test.skip(browserName !== "firefox", "Only Firefox refuses HEVC key frames that aren't IDR");
+test("a hiccup in the middle doesn't end the film", async ({ browser }) => {
+  const page = await openPage(browser, "host", (page) =>
+    page.addInitScript(() => {
+      const { appendBuffer } = SourceBuffer.prototype;
+      SourceBuffer.prototype.appendBuffer = function (data) {
+        const broken = window as { isBroken?: boolean };
+        if (broken.isBroken) {
+          broken.isBroken = false;
+          throw new DOMException("The decoder was reset", "InvalidStateError");
+        }
+        appendBuffer.call(this, data);
+      };
+    }),
+  );
+  await openFilm(page, "h264-aac.mkv");
+  await page.getByRole("button", { name: "Play" }).click();
+  await expectPlaying(page);
+  await page.evaluate(() => ((window as { isBroken?: boolean }).isBroken = true));
+  await seekTo(page, 60);
+  await expect.poll(() => page.evaluate(() => (window as { isBroken?: boolean }).isBroken)).toBe(false);
+  await page.waitForTimeout(1500);
+  await expectPlaying(page);
+  expect(await currentTime(page)).toBeGreaterThan(59);
+  await expect(page.getByRole("status")).toHaveText("");
+});
+
+test("an HEVC film goes on in Firefox once what's been watched is removed", async ({ browser, browserName }) => {
+  test.skip(browserName !== "firefox", "Firefox removes everything if it doesn't know the key frames");
   const page = await openPage(browser, "host");
   await openFilm(page, "hevc10-aac.mkv");
   await page.getByRole("button", { name: "Play" }).click();
+  await expect.poll(() => currentTime(page), { timeout: 60_000 }).toBeGreaterThan(40);
   await expectPlaying(page);
-  await seekTo(page, 80);
-  await expect(page.getByRole("status")).toContainText("can't start this film from here", { timeout: 10_000 });
+  await expect(page.getByRole("status")).toHaveText("");
 });
 
 /** WebKit gives Web Audio only silence for this kind of video, so sound can't be checked beyond there being a track. */

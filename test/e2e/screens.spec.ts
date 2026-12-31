@@ -181,7 +181,7 @@ test("a guest who gets the chat but not the film is told so, and goes on if it c
   await expect(person(host, "Ana")).not.toContainText("film");
 });
 
-test("a guest in Firefox watches along, and doesn't hold up the others if it can't go on", async ({ browser }) => {
+test("a guest in Firefox watches along, also after a skip in an HEVC film", async ({ browser }) => {
   const firefoxBrowser = await openFirefox();
   try {
     const { host, link } = await openRoomWith(browser, [], "hevc10-aac.mkv");
@@ -192,10 +192,11 @@ test("a guest in Firefox watches along, and doesn't hold up the others if it can
     await press(host, "Play");
     await expectPlaying(host);
     await expectPlaying(ana);
-    await seekTo(host, 80); // Which Firefox can't do in such a film
-    await expect(ana.getByRole("status")).toContainText("can't start this film from here", { timeout: 20_000 });
-    await expect(person(host, "Ana")).toContainText("can't play this film");
-    await expectPlaying(host);
+    // Firefox can't start in the middle of such a film, so it loads what's between as well
+    await seekTo(host, 80);
+    await expect.poll(() => currentTime(ana), { timeout: 20_000 }).toBeGreaterThan(80);
+    await expectPlaying(ana);
+    await expect(person(host, "Ana")).not.toContainText("can't play");
   } finally {
     await firefoxBrowser.close();
   }

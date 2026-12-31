@@ -44,6 +44,10 @@ import { trackLabel } from "./labels";
 const GAP_TOLERANCE = 0.1;
 /** A seek this far past the last packet read, in seconds, waits for it instead of restarting. */
 const CATCH_UP = 2;
+/** How often to start again after something went wrong before giving up, within how long, and after what pause. */
+const RETRIES = 3;
+const RETRIES_WITHIN = 60_000;
+const RETRY_PAUSE = 1000;
 /** How often to check for room in the buffer, in milliseconds. */
 const WAIT_STEP = 250;
 /** With a full read-ahead and still nothing loaded after this long, in milliseconds, the browser can't use the film. */
@@ -114,6 +118,7 @@ export class FilmPlayer {
   /** The span of film the current run has read, in seconds. */
   private runStart = 0;
   private runEnd = 0;
+  private failedAt: number[] = [];
   /** Packets read but not played yet, and their total size, used to limit how much is held. */
   private ahead: { timestamp: number; bytes: number }[] = [];
   private bytesAhead = 0;
@@ -227,6 +232,11 @@ export class FilmPlayer {
     await this.openMediaSource();
     this.video.addEventListener("seeking", this.onSeeking);
     this.video.addEventListener("waiting", this.onWaiting);
+    this.video.addEventListener("error", this.onVideoError);
+    this.startAt(startTime);
+  }
+
+  private startAt(startTime: number): void {
     const time = Math.min(startTime, this.filmDuration);
     if (time > 0) {
       this.video.currentTime = time;
@@ -234,11 +244,17 @@ export class FilmPlayer {
     this.restart(time);
   }
 
+  /** For a film that was only checked. */
+  dispose(): void {
+    this.input.dispose();
+  }
+
   stop(): void {
     this.run = -1;
     clearTimeout(this.delayTimer);
     this.video.removeEventListener("seeking", this.onSeeking);
     this.video.removeEventListener("waiting", this.onWaiting);
+    this.video.removeEventListener("error", this.onVideoError);
     this.input.dispose();
     if (this.objectUrl) {
       this.video.removeAttribute("src");
@@ -299,10 +315,33 @@ export class FilmPlayer {
       .catch((error: unknown) => {
         // Canceling its reads makes a replaced run fail, which is expected
         if (run === this.run) {
-          this.options.onError(error instanceof Error ? error : new Error(String(error)));
-          this.stop();
+          void this.recover(error instanceof Error ? error : new Error(String(error)));
         }
       });
+  }
+
+  /** Starts again where the film is, because a hiccup shouldn't end it. Gives up when that doesn't help. */
+  private async recover(error: Error): Promise<void> {
+    const run = ++this.run; // Nothing else restarts it in the meantime
+    const time = this.video.currentTime;
+    const now = performance.now();
+    this.failedAt = [...this.failedAt.filter((at) => now - at < RETRIES_WITHIN), now];
+    if (this.failedAt.length > RETRIES) {
+      this.options.onError(error);
+      this.stop();
+      return;
+    }
+    console.warn("[player] starting again after an error", error);
+    await sleep(RETRY_PAUSE);
+    await this.pumping;
+    if (run !== this.run) {
+      return;
+    }
+    URL.revokeObjectURL(this.objectUrl); // After some errors it can't be used any more
+    await this.openMediaSource();
+    if (run === this.run) {
+      this.startAt(time);
+    }
   }
 
   private async pump(time: number, run: number): Promise<void> {
@@ -496,10 +535,25 @@ export class FilmPlayer {
     return time;
   }
 
-  private readonly onSeeking = (): void => this.restartIfMissing(this.video.currentTime);
+  private readonly onSeeking = (): void => {
+    const { currentTime } = this.video;
+    if (needsStartMarks(this.videoTrack) && !this.clearing && this.loadedUntil(currentTime) > currentTime) {
+      // It would fail on the frames after a key frame that depend on earlier ones. A new run leaves those out.
+      this.restart(currentTime);
+    } else {
+      this.restartIfMissing(currentTime);
+    }
+  };
 
   /** Playback ran dry. That's normal at the end of what's been read, but not after the browser drops data. */
   private readonly onWaiting = (): void => this.restartIfMissing(this.video.currentTime);
+
+  /** The browser gave up on what it was given, for example because the graphics card was reset. */
+  private readonly onVideoError = (): void => {
+    if (this.run >= 0 && this.video.error) {
+      void this.recover(new Error(this.video.error.message || "This browser stopped playing the film."));
+    }
+  };
 
   private restartIfMissing(time: number): void {
     const loaded = this.loadedUntil(time) > time;
@@ -543,6 +597,21 @@ async function planConversion(track: InputAudioTrack, id: number): Promise<Audio
   return null;
 }
 
+const needsStartMarks = (track: InputVideoTrack) => track.codec === "hevc" && navigator.userAgent.includes("Firefox/");
+
+/**
+ * Firefox only starts from HEVC key frames of the IDR kind, and most films have just one, at the beginning. Without
+ * another it even drops everything when we remove what's been watched. It recognizes them by the type of any part in
+ * them, so this adds an empty part of that type. It belongs to layer 63, which decoders have to ignore.
+ */
+function withStartMark(packet: EncodedPacket): EncodedPacket {
+  const mark = [0, 0, 0, 3, (19 << 1) | (63 >> 5), ((63 & 31) << 3) | 1, 0x80];
+  const data = new Uint8Array(packet.data.byteLength + mark.length);
+  data.set(packet.data);
+  data.set(mark, packet.data.byteLength);
+  return packet.clone({ data });
+}
+
 async function* videoFeed(
   track: InputVideoTrack,
   source: EncodedVideoPacketSource,
@@ -550,6 +619,7 @@ async function* videoFeed(
   from: EncodedPacket,
 ): AsyncGenerator<TrackFeed, void> {
   const meta = { decoderConfig: (await track.getDecoderConfig()) ?? undefined };
+  const isMarked = needsStartMarks(track);
   for await (const packet of packets.packets(from)) {
     // Frames shown before the first key frame depend on film we skipped
     if (packet.timestamp >= from.timestamp) {
@@ -557,7 +627,7 @@ async function* videoFeed(
         timestamp: packet.timestamp,
         bytes: packet.byteLength,
         keyFrame: packet.type === "key",
-        add: () => source.add(packet, meta),
+        add: () => source.add(isMarked && packet.type === "key" ? withStartMark(packet) : packet, meta),
       };
     }
   }
