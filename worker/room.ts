@@ -1,8 +1,25 @@
 import { DurableObject } from "cloudflare:workers";
-import { sha256, toBase64Url, utf8 } from "../shared/bytes";
-import { ROOM_LIFETIME, SERVER_MAX_MESSAGE, SERVER_MAX_PER_SECOND, SERVER_MAX_SOCKETS } from "../shared/constants";
-import { HOST_ID, isSealed, type ErrorCode, type FromServer, type IceServer, type ToServer } from "../shared/signaling";
-import { either, literal, object, parseJson, string, type Check } from "../shared/validate";
+import { hashToken, utf8 } from "../shared/bytes";
+import {
+  HEIRS_MAX,
+  ROOM_LIFETIME,
+  SERVER_MAX_MESSAGE,
+  SERVER_MAX_PER_SECOND,
+  SERVER_MAX_SOCKETS,
+  SILENT_AFTER,
+  TAKEOVER_AFTER,
+} from "../shared/constants";
+import {
+  ALIVE,
+  ALIVE_ANSWER,
+  HOST_ID,
+  isSealed,
+  type ErrorCode,
+  type FromServer,
+  type IceServer,
+  type ToServer,
+} from "../shared/signaling";
+import { array, either, literal, object, parseJson, string, type Check } from "../shared/validate";
 
 export interface Env {
   ROOM: DurableObjectNamespace<Room>;
@@ -14,7 +31,10 @@ export interface Env {
 
 const isToServer: Check<ToServer> = either(
   object({ t: literal("host"), token: string(43, 43) }),
-  object({ t: literal("guest", "ice") }),
+  object({ t: literal("guest", "ice", "end") }),
+  object({ t: literal("claim"), token: string(43, 43) }),
+  object({ t: literal("heirs"), hashes: array(string(43, 43), HEIRS_MAX) }),
+  object({ t: literal("transfer"), to: string(36, 1), hash: string(43, 43) }),
   object({ t: literal("relay"), to: string(36, 1), msg: isSealed }),
 ) as Check<ToServer>;
 
@@ -23,11 +43,17 @@ const TURN_LIFETIME_SECONDS = 12 * 60 * 60;
 
 /**
  * Introduces browsers to each other, without being able to read what they say. A socket has no peer ID until it says
- * whether it is the host or a guest. Only a hash of the host's token is stored, and message contents are never logged.
+ * whether it is the host or a guest. Only hashes of the tokens of the host and of those who may take over are stored,
+ * and message contents are never logged.
  */
 export class Room extends DurableObject<Env> {
   /** Messages per socket in the current second. Losing this when the object sleeps is fine: that takes a quiet spell. */
   private readonly recent = new WeakMap<WebSocket, { second: number; count: number }>();
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(ALIVE, ALIVE_ANSWER));
+  }
 
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
@@ -66,6 +92,15 @@ export class Room extends DurableObject<Env> {
         if (peerId === HOST_ID) {
           send(socket, { t: "ice", iceServers: await this.iceServers() });
         }
+        return;
+      case "heirs":
+        return peerId === HOST_ID ? this.ctx.storage.put("heirs", message.hashes) : undefined;
+      case "transfer":
+        return peerId === HOST_ID ? this.transfer(socket, message.to, message.hash) : undefined;
+      case "end":
+        return peerId === HOST_ID ? this.ctx.storage.deleteAll() : undefined;
+      case "claim":
+        return peerId && peerId !== HOST_ID ? this.claim(socket, message.token) : undefined;
     }
   }
 
@@ -73,6 +108,7 @@ export class Room extends DurableObject<Env> {
     const peerId = peerIdOf(socket);
     socket.serializeAttachment(null);
     if (peerId === HOST_ID) {
+      await this.ctx.storage.put("hostGoneAt", Date.now());
       this.sendToGuests({ t: "host-offline" });
     } else if (peerId) {
       this.sendTo(HOST_ID, { t: "peer-gone", peerId });
@@ -102,7 +138,7 @@ export class Room extends DurableObject<Env> {
   }
 
   private async joinAsHost(socket: WebSocket, token: string): Promise<void> {
-    const hash = toBase64Url(await sha256(utf8(token)));
+    const hash = await hashToken(token);
     const stored = await this.ctx.storage.get<string>("hostTokenHash");
     if (stored && stored !== hash) {
       return refuse(socket, "bad-token");
@@ -117,6 +153,64 @@ export class Room extends DurableObject<Env> {
     socket.serializeAttachment(HOST_ID);
     send(socket, { t: "ready", peerId: HOST_ID, hostOnline: true });
     this.sendToGuests({ t: "host-online" });
+  }
+
+  /** Puts someone else in charge. The one before them may take over again if they don't show up. */
+  private async crown(hash: string): Promise<void> {
+    const before = await this.ctx.storage.get<string>("hostTokenHash");
+    const heirs = (await this.ctx.storage.get<string[]>("heirs")) ?? [];
+    await this.ctx.storage.put({
+      hostTokenHash: hash,
+      heirs: [...heirs.filter((heir) => heir !== hash), ...(before ? [before] : [])].slice(-HEIRS_MAX),
+      hostGoneAt: Date.now(),
+    });
+  }
+
+  private async transfer(socket: WebSocket, to: string, hash: string): Promise<void> {
+    const heirs = (await this.ctx.storage.get<string[]>("heirs")) ?? [];
+    if (!heirs.includes(hash) || this.socketsOf(to).length === 0) {
+      return;
+    }
+    await this.crown(hash);
+    socket.serializeAttachment(null); // Not the host any more, even before it hangs up
+    send(socket, { t: "transferred" });
+    this.sendTo(to, { t: "claimed" });
+  }
+
+  /** Lets one of the heirs take over, but only once the host has been gone for a while. */
+  private async claim(socket: WebSocket, token: string): Promise<void> {
+    const hash = await hashToken(token);
+    const { storage } = this.ctx;
+    if ((await storage.get("hostTokenHash")) === hash) {
+      return send(socket, { t: "claimed" }); // They already are, but their page closed before it could note it
+    }
+    const heirs = (await storage.get<string[]>("heirs")) ?? [];
+    if (!heirs.includes(hash) || !(await this.isHostGone())) {
+      return;
+    }
+    await this.crown(hash);
+    for (const old of this.socketsOf(HOST_ID)) {
+      old.serializeAttachment(null);
+      old.close(1000, "Silent");
+    }
+    send(socket, { t: "claimed" });
+  }
+
+  /** A computer that loses its connection or power doesn't hang up, so a host who has gone silent counts as gone too. */
+  private async isHostGone(): Promise<boolean> {
+    const sockets = this.socketsOf(HOST_ID);
+    if (sockets.length > 0) {
+      return sockets.every((socket) => {
+        const heardAt = this.ctx.getWebSocketAutoResponseTimestamp(socket);
+        return heardAt !== null && Date.now() - heardAt.getTime() >= SILENT_AFTER;
+      });
+    }
+    const goneAt = await this.ctx.storage.get<number>("hostGoneAt");
+    if (goneAt === undefined) {
+      await this.ctx.storage.put("hostGoneAt", Date.now()); // The server was restarted before it could note this
+      return false;
+    }
+    return Date.now() - goneAt >= TAKEOVER_AFTER;
   }
 
   private async joinAsGuest(socket: WebSocket): Promise<void> {

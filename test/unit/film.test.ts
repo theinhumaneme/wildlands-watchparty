@@ -39,7 +39,7 @@ function connect(file: Blob) {
   const guest = new FakeChannel();
   host.other = guest;
   guest.other = host;
-  serveFilm(host as unknown as RTCDataChannel, () => ({ filmId: "film", file }));
+  serveFilm(host as unknown as RTCDataChannel, () => ({ film: { filmId: "film" }, file }));
   const reader = new FilmReader("film", file.size);
   reader.attach(guest as unknown as RTCDataChannel);
   return { host, guest, reader };

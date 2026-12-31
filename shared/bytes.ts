@@ -25,3 +25,6 @@ export const utf8 = (text: string): Bytes => new TextEncoder().encode(text);
 
 export const sha256 = async (bytes: Bytes): Promise<Bytes> =>
   new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+
+/** How tokens are kept by those who mustn't be able to use them. */
+export const hashToken = async (token: string): Promise<string> => toBase64Url(await sha256(utf8(token)));

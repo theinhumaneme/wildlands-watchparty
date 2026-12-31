@@ -38,6 +38,24 @@ const fill = () => {
 };
 
 describe("the host's side", () => {
+  it("remembers who may take over, longest known first, until they're removed", () => {
+    for (const name of ["Sam", "Alex"]) {
+      ask(name);
+      lobby.letIn(name.toLowerCase());
+    }
+    lobby.setHeir("alex", "hash");
+    lobby.setHeir("stranger", "hash");
+    expect(lobby.approved).toEqual([
+      { key: "sam", heir: null },
+      { key: "alex", heir: "hash" },
+    ]);
+    lobby.leave(lobby.members[1]!.id);
+    ask("Alex", "p2");
+    expect(lobby.heirOf("alex")).toBe("hash");
+    lobby.remove(lobby.members[0]!.id);
+    expect(lobby.approved).toEqual([{ key: "alex", heir: "hash" }]);
+  });
+
   it("does nothing until the host answers, and lists requests in order", () => {
     ask("Sam");
     ask("Alex");

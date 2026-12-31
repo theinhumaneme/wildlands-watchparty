@@ -1,5 +1,6 @@
 import { randomId } from "../../shared/bytes";
-import { DENIED_WAIT, ROOM_SIZE } from "../../shared/constants";
+import { DENIED_WAIT, HEIRS_MAX, ROOM_SIZE } from "../../shared/constants";
+import type { Approved } from "../../shared/control";
 import type { JoinRequest, Result } from "../../shared/entry";
 
 export interface Member {
@@ -33,20 +34,31 @@ export interface LobbyEvents {
 export class Lobby {
   private pending: Request[] = [];
   private readonly inRoom = new Map<string, Member>();
-  private readonly approved: Set<string>;
+  /** The hash of the token each of them would take over with, by key, longest known first. */
+  private readonly heirs: Map<string, string | null>;
   private readonly deniedAt = new Map<string, number>();
 
   constructor(
     private readonly events: LobbyEvents,
     private readonly now: () => number,
-    /** Keys approved before the host's page was refreshed. */
-    approvedKeys: string[] = [],
+    /** Everyone who was let in before, by this host or an earlier one. */
+    approved: readonly Approved[] = [],
   ) {
-    this.approved = new Set(approvedKeys);
+    this.heirs = new Map(approved.map(({ key, heir }) => [key, heir]));
   }
 
-  get approvedKeys(): string[] {
-    return [...this.approved];
+  get approved(): Approved[] {
+    return [...this.heirs].slice(0, HEIRS_MAX).map(([key, heir]) => ({ key, heir }));
+  }
+
+  heirOf(key: string): string | null {
+    return this.heirs.get(key) ?? null;
+  }
+
+  setHeir(key: string, heir: string): void {
+    if (this.heirs.has(key)) {
+      this.heirs.set(key, heir);
+    }
   }
 
   /** Requests the host hasn't answered, oldest first. */
@@ -54,13 +66,15 @@ export class Lobby {
     return this.pending;
   }
 
+  /** Those who have been known the longest come first. */
   get members(): Member[] {
-    return [...this.inRoom.values()];
+    const known = [...this.heirs.keys()];
+    return [...this.inRoom.values()].sort((a, b) => known.indexOf(a.key) - known.indexOf(b.key));
   }
 
   ask(peerId: string, key: string, { name, nonce }: JoinRequest): void {
     const request = { peerId, name, key, nonce };
-    if (this.approved.has(key)) {
+    if (this.heirs.has(key)) {
       this.admit(request);
       return;
     }
@@ -98,7 +112,7 @@ export class Lobby {
   remove(memberId: string): void {
     const member = this.inRoom.get(memberId);
     if (member) {
-      this.approved.delete(member.key);
+      this.heirs.delete(member.key);
       if (member.peerId) {
         this.events.removed(member.peerId);
       }
@@ -141,7 +155,7 @@ export class Lobby {
     }
     member ??= { id: randomId(8), name, key, peerId };
     Object.assign(member, { name, peerId });
-    this.approved.add(key);
+    this.heirs.set(key, this.heirOf(key));
     this.inRoom.set(member.id, member);
     this.events.answer(peerId, nonce, "approved");
     this.events.connect(member);

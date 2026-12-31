@@ -1,13 +1,19 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { ROOM_ID_PATTERN } from "../../shared/signaling";
 import { parseFragment } from "../crypto/keys";
-import { Guest } from "./Guest";
-import { Host } from "./Host";
+import { Join } from "./Join";
+import { StatusLine } from "./Player";
+import { Room } from "./Room";
+import { Start } from "./Start";
+import { useRoom } from "./useRoom";
 
 const roomId = /^\/r\/([^/]+)$/.exec(location.pathname)?.[1];
 const secrets = parseFragment(location.hash);
 
 export function App() {
+  const video = useRef<HTMLVideoElement>(null);
+  const { session, status, started, enter } = useRoom(video);
+
   useEffect(() => {
     // Pasting a corrected link over a broken one changes only the part after the #, which doesn't load the page again
     const reload = () => location.reload();
@@ -15,18 +21,23 @@ export function App() {
     return () => removeEventListener("hashchange", reload);
   }, []);
 
+  if (roomId !== undefined && !(secrets && ROOM_ID_PATTERN.test(roomId))) {
+    return (
+      <main>
+        <h1>Wildlands</h1>
+        <p role="alert" className="panel">
+          This link is incomplete. Ask whoever sent it to send the whole link again.
+        </p>
+      </main>
+    );
+  }
   return (
     <main>
       <h1>Wildlands</h1>
-      {roomId === undefined ? (
-        <Host />
-      ) : secrets && ROOM_ID_PATTERN.test(roomId) ? (
-        <Guest roomId={roomId} secrets={secrets} />
-      ) : (
-        <p role="alert" className="panel">
-          This link is incomplete. Ask the host to send the whole link again.
-        </p>
-      )}
+      {!started && <StatusLine status={status} />}
+      {!started &&
+        (roomId && secrets ? <Join roomId={roomId} secrets={secrets} enter={enter} /> : <Start enter={enter} />)}
+      <Room video={video} session={session} status={status} started={started} />
     </main>
   );
 }

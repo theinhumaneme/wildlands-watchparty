@@ -1,7 +1,7 @@
-import { fromBase64Url, randomBytes, sha256, toBase64Url, utf8, type Bytes } from "../../shared/bytes";
-import { isInner, isSealed, type Inner, type Sealed } from "../../shared/signaling";
+import { fromBase64Url, randomBytes, toBase64Url, utf8, type Bytes } from "../../shared/bytes";
+import { isInner, isSealed, type Inner, type Mandate, type Sealed } from "../../shared/signaling";
 import { parseJson } from "../../shared/validate";
-import { exportPublicKey, importPublicKey, sign, verify } from "./keys";
+import { exportPublicKey, importPublicKey, isValidChain, sign, verify } from "./keys";
 
 const VERSION = 1;
 const IV_BYTES = 12;
@@ -15,12 +15,14 @@ export interface Opened {
 /**
  * Seals messages so that the server can pass them on but not read, change, repeat or redirect them.
  *
- * With `hostKeyHash`, only messages from the host with that key are accepted. Without it, each peer is held to the
- * first key it uses.
+ * With `creatorKeyHash`, only messages from the room's creator are accepted, and from hosts with a chain of signatures
+ * that starts there. Without it, each peer is held to the first key it uses.
  */
 export class Sealer {
-  private readonly lastSeq = new Map<string, number>();
-  private readonly keyOf = new Map<string, string>();
+  /** The last number each peer used with each key. Only `host` can have several, when someone else becomes the host. */
+  private readonly last = new Map<string, Map<string, number>>();
+  /** Chains already checked, as JSON. */
+  private readonly validChains = new Set<string>();
   private seq = 0;
   private publicKey?: string;
 
@@ -28,7 +30,9 @@ export class Sealer {
     private readonly roomId: string,
     private readonly signalingKey: CryptoKey,
     private readonly keys: CryptoKeyPair,
-    private readonly hostKeyHash?: Bytes,
+    private readonly creatorKeyHash?: Bytes,
+    /** Goes along with everything a host says, unless they created the room. */
+    private readonly chain?: Mandate[],
   ) {}
 
   async seal(from: string, to: string, body: string): Promise<Sealed> {
@@ -36,7 +40,7 @@ export class Sealer {
     const seq = (this.seq = Math.max(this.seq + 1, Date.now()));
     this.publicKey ??= toBase64Url(await exportPublicKey(this.keys.publicKey));
     const signature = await sign(this.keys.privateKey, this.signedText(from, to, seq, body));
-    const inner: Inner = { seq, body, pub: this.publicKey, sig: toBase64Url(signature) };
+    const inner: Inner = { seq, body, pub: this.publicKey, sig: toBase64Url(signature), chain: this.chain };
     const iv = randomBytes(IV_BYTES);
     const ciphertext = await crypto.subtle.encrypt(
       this.cipher(iv, from, to),
@@ -58,15 +62,15 @@ export class Sealer {
         fromBase64Url(sealed.ct),
       );
       const inner = parseJson(new TextDecoder().decode(plaintext), isInner);
-      if (!inner || inner.seq <= (this.lastSeq.get(from) ?? -1) || !(await this.isExpectedKey(from, inner.pub))) {
+      const last = this.last.get(from) ?? new Map<string, number>();
+      if (!inner || inner.seq <= (last.get(inner.pub) ?? -1) || !(await this.isExpectedKey(from, inner))) {
         return null;
       }
       const key = await importPublicKey(fromBase64Url(inner.pub));
       if (!(await verify(key, fromBase64Url(inner.sig), this.signedText(from, to, inner.seq, inner.body)))) {
         return null;
       }
-      this.lastSeq.set(from, inner.seq);
-      this.keyOf.set(from, inner.pub);
+      this.last.set(from, last.set(inner.pub, inner.seq));
       return { body: inner.body, key: inner.pub };
     } catch {
       return null; // Decryption failed, or a key or signature is malformed
@@ -75,15 +79,18 @@ export class Sealer {
 
   /** Forgets a peer that left. The server never uses its ID again. */
   forget(peerId: string): void {
-    this.lastSeq.delete(peerId);
-    this.keyOf.delete(peerId);
+    this.last.delete(peerId);
   }
 
-  private async isExpectedKey(from: string, publicKey: string): Promise<boolean> {
-    if (this.hostKeyHash) {
-      return toBase64Url(await sha256(fromBase64Url(publicKey))) === toBase64Url(this.hostKeyHash);
+  private async isExpectedKey(from: string, { pub, chain = [{ pub, sig: "" }] }: Inner): Promise<boolean> {
+    if (!this.creatorKeyHash) {
+      return this.last.get(from)?.has(pub) ?? true;
     }
-    return (this.keyOf.get(from) ?? publicKey) === publicKey;
+    const text = JSON.stringify([pub, chain]);
+    if (!this.validChains.has(text) && (await isValidChain(chain, this.creatorKeyHash, this.roomId, pub))) {
+      this.validChains.add(text);
+    }
+    return this.validChains.has(text);
   }
 
   private signedText(from: string, to: string, seq: number, body: string): string {

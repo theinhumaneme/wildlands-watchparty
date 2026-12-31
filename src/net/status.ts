@@ -1,5 +1,7 @@
 import type { Action, ChatMessage, Film, Notice, Person, Stats } from "../../shared/control";
 import type { Choice, OwnTuning, Tracks } from "../../shared/tracks";
+import type { SavedRoom } from "../crypto/store";
+import type { FilmReport } from "../media/check";
 import type { EntryState } from "../room/entry";
 import type { SubtitleLines } from "../room/lines";
 
@@ -35,7 +37,11 @@ export interface Status {
   /** Host only. */
   requests?: { key: string; name: string }[];
   /** Host only: why the room can't be used any more. */
-  over?: "ended" | "replaced" | "refused";
+  over?: "ended" | "replaced";
+  /** Host only: what was playing before a refresh or under the last host, while there's no film. */
+  lastFilm?: { name: string; position: number } | undefined;
+  /** Host only: what's in the film. */
+  report?: FilmReport | undefined;
   /** Everyone in the room, host first. */
   members?: Person[];
   /** This person's own ID in `members`. */
@@ -60,21 +66,30 @@ export interface Session {
   close: () => void;
 }
 
+/** Goes into a room as its host or a member, whichever it says. Also used to change from one to the other. */
+export type EnterRoom = (room: SavedRoom) => void;
+
 export interface HostSession extends Session {
+  isHost: true;
   link: string;
   letIn: (key: string) => void;
   turnAway: (key: string) => void;
   remove: (memberId: string) => void;
-  changeFilm: (file: File) => Promise<void>;
+  /** Hands the room over. The film stops, because it comes from this computer. */
+  makeHost: (memberId: string) => void;
+  pickFilm: (file: File) => void;
   /** Adds a subtitle file and shows it. */
-  addSubtitles: (file: File) => Promise<void>;
+  addSubtitles: (file: File) => void;
   /** Ends the room for everyone. */
   end: () => Promise<void>;
 }
 
 export interface GuestSession extends Session {
+  isHost: false;
   /** Ask to join again after being turned away, removed or told it's full. */
   askAgain: () => void;
 }
+
+export type RoomSession = HostSession | GuestSession;
 
 export const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));

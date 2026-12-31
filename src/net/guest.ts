@@ -1,10 +1,12 @@
 import { CustomSource } from "mediabunny";
-import { STATS_INTERVAL } from "../../shared/constants";
+import { hashToken, toBase64Url } from "../../shared/bytes";
+import { SAVE_INTERVAL, STATS_INTERVAL, TAKEOVER_AFTER } from "../../shared/constants";
 import {
   isToGuest,
   type Film,
   type ChatMessage,
   type MemberStatus,
+  type Person,
   type RoomState,
   type ToHost,
 } from "../../shared/control";
@@ -12,9 +14,9 @@ import { isFromHost, type FromGuest } from "../../shared/entry";
 import { HOST_ID } from "../../shared/signaling";
 import { chosen, type Choice, type Tracks, tuned, type OwnTuning } from "../../shared/tracks";
 import { parseJson } from "../../shared/validate";
-import { deriveSignalingKey, type LinkSecrets } from "../crypto/keys";
+import { deriveSignalingKey, exportPublicKey } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
-import { guestKeysFor } from "../crypto/store";
+import { deleteRoom, saveRoom, type SavedRoom } from "../crypto/store";
 import { testVideo } from "../media/codec";
 import { FilmPlayer } from "../media/player";
 import { withMessages } from "../room/chat";
@@ -26,16 +28,21 @@ import { FilmReader } from "./film";
 import { Peer } from "./peer";
 import { Signaling } from "./signaling";
 import { readLink, Speed, videoStats } from "./stats";
-import { errorText, type GuestSession, type OnStatus } from "./status";
+import { errorText, type EnterRoom, type GuestSession, type OnStatus } from "./status";
 
 const PINGS_ON_JOIN = 5;
 const PING_INTERVAL = 10_000;
 const REPEAT_REQUEST_INTERVAL = 15_000;
 /** How long to let the host replace a lost connection by itself before asking to come back, in milliseconds. */
 const ASK_AFTER_LOSS = 3000;
+/** How often to try taking over from a host who's gone, and how long to leave it to each person who comes first. */
+const CLAIM_INTERVAL = 5000;
+const CLAIM_TURN = 3000;
 
 interface Connection {
   number: number;
+  /** The host's public key, as base64url. */
+  hostKey: string;
   peer: Peer;
   control?: RTCDataChannel;
   /** The host's clock starts over when its page is refreshed, so every connection measures it anew. */
@@ -53,25 +60,37 @@ interface Showing {
   status: MemberStatus;
 }
 
-/** Asks to join a room, and once let in plays the film the host sends. */
+/**
+ * Asks to join a room, and once let in plays the film the host sends. It ends when this person becomes the host, and
+ * `enter` then goes on as one.
+ */
 export async function joinRoom(
-  roomId: string,
-  { roomSecret, hostKeyHash }: LinkSecrets,
-  name: string,
+  room: SavedRoom,
   video: HTMLVideoElement,
   onStatus: OnStatus,
+  enter: EnterRoom,
 ): Promise<GuestSession> {
-  const entry = new Entry(name, () => Date.now());
+  const { roomId, secrets, keys, token } = room;
+  const ownKey = toBase64Url(await exportPublicKey(keys.publicKey));
+  const heir = await hashToken(token);
+  const entry = new Entry(room.name, () => Date.now());
   let connection: Connection | undefined;
   let state: RoomState | undefined;
   let showing: Showing | undefined;
   let isHostGone = false;
   let tracks: Tracks | undefined;
+  /** The film that `tracks`, `lines` and the choices are for. */
+  let filmId: string | undefined;
   let audioChoice: Choice = "host";
   let subtitleChoice: Choice = "host";
   let ownTuning: OwnTuning = {};
   let lines = new SubtitleLines();
-  let messages: readonly ChatMessage[] = [];
+  let messages: readonly ChatMessage[] = room.isIn ? room.chat : [];
+  let members: readonly Person[] = [];
+  let you: string | undefined;
+  /** When to try taking over, while there's no connection to the host. */
+  let claimAt: number | undefined;
+  let isClosed = false;
   let speed = new Speed();
   let askSoon: ReturnType<typeof setTimeout> | undefined;
 
@@ -132,7 +151,60 @@ export async function joinRoom(
     }
   };
 
+  /** Everything needed to come back, or to go on as the host. */
+  const snapshot = (): SavedRoom => {
+    const settings = tracks && {
+      hostAudio: tracks.hostAudio,
+      hostSubtitles: tracks.hostSubtitles,
+      hostTuning: tracks.hostTuning,
+      addedTracks: [],
+      addedLines: [],
+    };
+    return {
+      ...room,
+      chat: messages,
+      tuning: tracks?.hostTuning ?? room.tuning,
+      film: showing?.isStarted && settings ? { film: showing.film, position: video.currentTime, settings } : room.film,
+    };
+  };
+  const save = (change: Partial<SavedRoom> = {}) => {
+    Object.assign(room, change);
+    if (!isClosed) {
+      void saveRoom(snapshot());
+    }
+  };
+
+  /** Keeps only what the host needs to recognize this person. */
+  const forgetRoom = () => {
+    messages = [];
+    onStatus({ chat: undefined });
+    save({ isIn: false, chain: [], approved: [], chat: [], film: undefined });
+  };
+  const deleteSaved = () => {
+    room.isIn = false;
+    void deleteRoom(roomId).catch(() => undefined);
+  };
+
+  /** The one who's been known the longest goes first. */
+  const waitForHost = (wait: number, order: number) => {
+    claimAt = performance.now() + wait + Math.max(0, order) * CLAIM_TURN;
+  };
+  const claim = () => {
+    if (
+      !connection &&
+      entry.asksAgain &&
+      room.chain.length > 0 &&
+      claimAt !== undefined &&
+      performance.now() >= claimAt
+    ) {
+      claimAt = performance.now() + CLAIM_INTERVAL;
+      signaling.claim(token); // Up to the server, which knows whether the host is really gone
+    }
+  };
+
   const timers = [
+    setInterval(claim, 1000),
+    setInterval(() => room.isIn && entry.asksAgain && save(), SAVE_INTERVAL),
     setInterval(followNow, FOLLOW_INTERVAL),
     setInterval(() => showing && speed.add(performance.now(), showing.reader.received), FOLLOW_INTERVAL),
     setInterval(() => void sendStats(), STATS_INTERVAL),
@@ -163,6 +235,10 @@ export async function joinRoom(
     ended.peer.close();
     connection = undefined;
     setHostGone(true);
+    waitForHost(
+      TAKEOVER_AFTER,
+      members.filter(({ id }) => id !== HOST_ID).findIndex(({ id }) => id === you),
+    );
     clearTimeout(askSoon);
     askSoon = setTimeout(() => isHostGone && !connection && entry.asksAgain && ask(), ASK_AFTER_LOSS);
   };
@@ -174,9 +250,11 @@ export async function joinRoom(
     connection = state = showing = undefined;
     isHostGone = false;
     messages = [];
+    members = [];
+    claimAt = undefined;
     forgetTracks();
     onStatus({
-      chat: messages,
+      chat: undefined,
       stats: undefined,
       entry: entry.state,
       isHostGone,
@@ -189,10 +267,18 @@ export async function joinRoom(
     });
   };
 
+  /** Keeps what's loaded, because after a refresh the host may pick the same film again. */
+  const putFilmAway = () => {
+    video.pause();
+    state = undefined;
+    onStatus({ film: undefined, duration: undefined, wantPlaying: false, waitingFor: [] });
+  };
+
   const setState = (next: RoomState) => {
-    if (state && state.filmId !== next.filmId) {
+    if (filmId !== undefined && filmId !== next.filmId) {
       forgetTracks();
     }
+    filmId = next.filmId;
     state = next;
     onStatus({ wantPlaying: state.wantPlaying, waitingFor: state.waitingFor });
     followNow();
@@ -201,6 +287,9 @@ export async function joinRoom(
   const showFilm = async (channel: RTCDataChannel, { clock }: Connection, film: Film) => {
     if (showing?.film.filmId === film.filmId) {
       showing.reader.attach(channel); // Reconnected: carry on with what's already loaded
+      if (showing.isStarted) {
+        onStatus({ film, duration: showing.player.duration });
+      }
       reportStatus();
       return;
     }
@@ -227,6 +316,7 @@ export async function joinRoom(
     });
     const next = (showing = { film, reader, player, isStarted: false, status: "checking" } as Showing);
     reportStatus();
+    onStatus({ message: "Loading the film.", error: false });
     try {
       await player.check(wantedAudio());
       await testVideo(player.videoKind);
@@ -248,14 +338,15 @@ export async function joinRoom(
     if (showing === next) {
       next.isStarted = true;
       reportStatus();
-      onStatus({ film, duration: player.duration });
+      onStatus({ film, duration: player.duration, message: undefined, error: false });
       playWantedAudio(); // In case it changed in the meantime
       followNow();
     }
   };
 
-  const connect = (number: number, iceServers: RTCIceServer[]) => {
-    if (connection && number <= connection.number) {
+  const connect = (hostKey: string, number: number, iceServers: RTCIceServer[]) => {
+    // Numbers start over with another host
+    if (connection?.hostKey === hostKey && number <= connection.number) {
       return;
     }
     connection?.peer.close();
@@ -271,6 +362,7 @@ export async function joinRoom(
     );
     const current: Connection = {
       number,
+      hostKey,
       peer,
       clock: new HostClock(),
       filmChannel: Promise.withResolvers<RTCDataChannel>(),
@@ -285,6 +377,7 @@ export async function joinRoom(
           for (let i = 0; i < PINGS_ON_JOIN; i++) {
             ping();
           }
+          send({ t: "heir", hash: heir });
         });
       } else if (channel.label === "film") {
         whenOpen(channel, current.filmChannel.resolve);
@@ -298,16 +391,33 @@ export async function joinRoom(
       case "pong":
         from.clock.addPing(message.sentAt, message.hostTime, performance.now());
         return followNow();
-      case "welcome":
-        onStatus({ you: message.you, members: message.members, message: undefined, error: false });
+      case "welcome": {
+        const { film } = message;
+        const isNewHost = room.hostKey !== undefined && room.hostKey !== from.hostKey;
+        ({ you, members } = message);
+        save({ hostKey: from.hostKey });
+        onStatus({
+          you,
+          members: message.members,
+          message: isNewHost ? `${members[0]?.name} is the host now.` : undefined,
+          error: false,
+        });
         setHostGone(false);
+        if (!film || !message.state) {
+          return putFilmAway();
+        }
         setState(message.state);
-        return void from.filmChannel.promise.then((channel) => showFilm(channel, from, message.film));
+        return void from.filmChannel.promise.then((channel) => showFilm(channel, from, film));
+      }
       case "members":
+        members = message.members;
         return onStatus({ members: message.members });
       case "chat":
         messages = withMessages(messages, message.messages);
-        return onStatus({ chat: messages });
+        onStatus({ chat: messages });
+        return save();
+      case "deputy":
+        return save({ chain: message.chain, approved: message.approved });
       case "stats":
         return onStatus({ stats: { people: message.people, upload: message.upload } });
       case "tracks":
@@ -333,33 +443,82 @@ export async function joinRoom(
     }
   };
 
-  const keys = await guestKeysFor(roomId);
-  const sealer = new Sealer(roomId, await deriveSignalingKey(roomSecret, roomId), keys, hostKeyHash);
+  if (room.isIn) {
+    onStatus({ chat: messages });
+  }
+  const signalingKey = await deriveSignalingKey(secrets.roomSecret, roomId);
+  const sealer = new Sealer(roomId, signalingKey, keys, secrets.hostKeyHash);
   const signaling = new Signaling(roomId, { t: "guest" }, sealer, {
     // The server gave us a new ID, or the host is back: either way the host needs to hear from us again
-    onReady: () => entry.asksAgain && ask(),
+    onReady: (isHostOnline) => {
+      if (claimAt === undefined) {
+        const order = room.approved.findIndex(({ key }) => key === ownKey);
+        waitForHost(isHostOnline ? TAKEOVER_AFTER : 0, order);
+        if (room.isIn && !isHostOnline) {
+          setHostGone(true);
+        }
+      }
+      if (entry.asksAgain) {
+        ask();
+      }
+    },
     onHostOnline: () => (entry.state.at === "waiting" || (isHostGone && entry.asksAgain)) && ask(),
-    onSealed: (_from, { body }) => {
+    onClaimed: () => {
+      if (!isClosed && room.chain.length > 0) {
+        const next = snapshot();
+        close();
+        enter({ ...next, isHost: true });
+      }
+    },
+    onSealed: (_from, { body, key }) => {
       const message = parseJson(body, isFromHost);
       switch (message?.kind) {
         case "decision":
           if (entry.decide(message)) {
             onStatus({ entry: entry.state });
+            if (message.result === "approved") {
+              save({ isIn: true });
+            } else if (message.result === "denied") {
+              forgetRoom();
+            }
+            if (message.result !== "approved") {
+              setHostGone(false);
+            }
           }
           return;
         case "connect":
-          return entry.state.at === "approved" ? connect(message.conn, message.iceServers) : undefined;
+          return entry.state.at === "approved" ? connect(key, message.conn, message.iceServers) : undefined;
         case "signal":
           return message.conn === connection?.number ? connection.peer.handleSignal(message.signal) : undefined;
         case "closed":
           entry.close(message.reason);
-          return leave();
+          leave();
+          if (message.reason === "ended") {
+            deleteSaved();
+          } else if (message.reason === "removed") {
+            forgetRoom();
+          }
+          return;
       }
     },
-    onStopped: () => onStatus({ entry: { at: "not-found" } }),
+    onStopped: () => {
+      onStatus({ entry: { at: "not-found" }, chat: undefined, isHostGone: false });
+      deleteSaved();
+    },
   });
+  save(); // So that being turned away isn't forgotten by loading the page again
+
+  const close = () => {
+    isClosed = true;
+    timers.forEach(clearInterval);
+    clearTimeout(askSoon);
+    signaling.close();
+    connection?.peer.close();
+    showing?.player.stop();
+  };
 
   return {
+    isHost: false,
     askAgain: ask,
     act: (action) => send({ t: "action", action }),
     keepPlaying: () => send({ t: "keep-playing" }),
@@ -380,13 +539,7 @@ export async function joinRoom(
     lines: () => lines,
     say: (text) => send({ t: "chat", text }),
     resume: followNow,
-    close: () => {
-      timers.forEach(clearInterval);
-      clearTimeout(askSoon);
-      signaling.close();
-      connection?.peer.close();
-      showing?.player.stop();
-    },
+    close,
   };
 }
 

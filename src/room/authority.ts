@@ -65,12 +65,12 @@ export class Authority {
     this.checkWaiting();
   }
 
-  /** Starts another film, paused at the beginning. */
-  changeFilm(filmId: string, duration: number): void {
+  /** Starts another film, paused. */
+  changeFilm(filmId: string, duration: number, position = 0): void {
     this.people.clear();
     this.duration = duration;
     this.state = { ...this.state, filmId };
-    this.update({ wantPlaying: false, position: 0 });
+    this.update({ wantPlaying: false, position });
   }
 
   private waitingFor(): string[] {

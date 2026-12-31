@@ -3,8 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { askToJoin, expectInRoom, expectPlaying, letIn, openFilm, openPage } from "./room";
-import { randomId } from "../../shared/bytes";
-import type { FromServer, Sealed, ToServer } from "../../shared/signaling";
+import { hashToken, randomId } from "../../shared/bytes";
+import { SILENT_AFTER, TAKEOVER_AFTER } from "../../shared/constants";
+import { ALIVE, ALIVE_ANSWER, type FromServer, type Sealed, type ToServer } from "../../shared/signaling";
 
 const FORGETFUL = "http://localhost:8798";
 
@@ -39,6 +40,10 @@ test("the server sees and stores nothing private", async ({ browser, baseURL }) 
   await expectInRoom(guest);
   await guest.getByRole("button", { name: "Play" }).click();
   await expectPlaying(guest);
+  await host.getByRole("button", { name: `Make ${name} the host` }).click();
+  await host.getByRole("button", { name: "Make host", exact: true }).click();
+  await expect(guest.locator(".your-role")).toContainText("Host");
+  await expect(host.getByRole("status")).toHaveText(`${name} is the host now.`);
 
   const describe = (page: Page) =>
     page.evaluate(
@@ -165,6 +170,79 @@ test.describe("room server", () => {
     expect(await host.next()).toEqual({ t: "peer-gone", peerId: ids[0] });
   });
 
+  test("changes hosts only as the host said, and never early", async ({ baseURL }) => {
+    const roomId = randomId(16);
+    const [first, second, stranger] = [randomId(32), randomId(32), randomId(32)];
+    const host = await open(baseURL!, roomId, { t: "host", token: first });
+    await host.next();
+    const guest = await open(baseURL!, roomId, { t: "guest" });
+    const { peerId } = (await guest.next()) as { peerId: string };
+    const other = await open(baseURL!, roomId, { t: "guest" });
+    await other.next();
+
+    // Guests can't choose themselves, and nobody can take over while the host is there
+    guest.send({ t: "heirs", hashes: [await hashToken(second)] });
+    guest.send({ t: "transfer", to: peerId, hash: await hashToken(second) });
+    guest.send({ t: "end" });
+    host.send({ t: "transfer", to: peerId, hash: await hashToken(second) }); // Not one of the heirs yet
+    host.send({ t: "heirs", hashes: [await hashToken(second)] });
+    guest.send({ t: "claim", token: second });
+    host.send({ t: "ice" });
+    expect(await host.next()).toMatchObject({ t: "ice" }); // Its first message since it joined
+
+    host.socket.close();
+    expect(await guest.next()).toEqual({ t: "host-offline" });
+    expect(await other.next()).toEqual({ t: "host-offline" });
+    guest.send({ t: "claim", token: second });
+    await new Promise((resolve) => setTimeout(resolve, TAKEOVER_AFTER - 3000));
+    guest.send({ t: "claim", token: second });
+    await new Promise((resolve) => setTimeout(resolve, 4000));
+    other.send({ t: "claim", token: stranger });
+    guest.send({ t: "claim", token: second });
+    expect(await guest.next()).toEqual({ t: "claimed" }); // Once, so both early tries were refused
+
+    const late = await open(baseURL!, roomId, { t: "host", token: first });
+    expect(await late.next()).toEqual({ t: "error", code: "bad-token" });
+    const next = await open(baseURL!, roomId, { t: "host", token: second });
+    expect(await next.next()).toMatchObject({ t: "ready", peerId: "host" });
+    expect(await other.next()).toEqual({ t: "host-online" }); // Its first message since the host left
+
+    next.send({ t: "end" });
+    await expect(async () => {
+      const visitor = await open(baseURL!, roomId, { t: "guest" });
+      expect(await visitor.next()).toEqual({ t: "error", code: "not-found" });
+    }).toPass();
+  });
+
+  test("a host who goes silent without hanging up counts as gone, but not one who says they're there", async ({
+    baseURL,
+  }) => {
+    test.setTimeout(SILENT_AFTER + 60_000);
+    const heir = randomId(32);
+    const rooms = await Promise.all(
+      [true, false].map(async (staysAlive) => {
+        const roomId = randomId(16);
+        const host = await open(baseURL!, roomId, { t: "host", token: randomId(32) });
+        await host.next();
+        host.send({ t: "heirs", hashes: [await hashToken(heir)] });
+        host.socket.send(ALIVE);
+        const guest = await open(baseURL!, roomId, { t: "guest" });
+        await guest.next();
+        return { staysAlive, host, guest };
+      }),
+    );
+    const [alive, silent] = rooms as [(typeof rooms)[0], (typeof rooms)[0]];
+    await new Promise((resolve) => setTimeout(resolve, SILENT_AFTER - 5000));
+    alive.host.socket.send(ALIVE);
+    silent.guest.send({ t: "claim", token: heir }); // Too early
+    await new Promise((resolve) => setTimeout(resolve, 7000));
+    rooms.forEach(({ guest }) => guest.send({ t: "claim", token: heir }));
+    expect(await silent.guest.next()).toEqual({ t: "claimed" });
+    expect(await silent.host.closed).toBe("Silent");
+    alive.host.socket.close();
+    expect(await alive.guest.next()).toEqual({ t: "host-offline" }); // And no claim before it
+  });
+
   test("limits message size, message rate and sockets", async ({ baseURL }) => {
     const roomId = randomId(16);
     const host = await open(baseURL!, roomId, { t: "host", token: randomId(32) });
@@ -220,6 +298,9 @@ async function open(site: string, roomId: string, hello: ToServer) {
   const received: FromServer[] = [];
   const waiting: ((message: FromServer) => void)[] = [];
   socket.onmessage = ({ data }) => {
+    if (data === ALIVE_ANSWER) {
+      return;
+    }
     const message = JSON.parse(data as string) as FromServer;
     const next = waiting.shift();
     next ? next(message) : received.push(message);

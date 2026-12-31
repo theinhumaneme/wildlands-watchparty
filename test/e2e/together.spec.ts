@@ -10,6 +10,7 @@ import {
   openPage,
   requestFrom,
   seekTo,
+  comeBack,
 } from "./room";
 import { control, openRoomWith, person, press, resumeFilm, stopFilm, type Controlled } from "./people";
 
@@ -185,8 +186,8 @@ test("the host can refresh and carry on from the same place, paused", async ({ b
   }
   expect(Math.abs((await currentTime(ana)) - before)).toBeLessThan(2); // Holds its place
 
-  await expect(host.getByRole("region", { name: "Carry on with your last room" })).toContainText(FILM);
-  await host.getByLabel("Pick the film again").setInputFiles(fixture(FILM));
+  await expect(host.getByRole("region", { name: "Carry on with your last room" })).toBeVisible();
+  await comeBack(host, FILM);
   expect(await copiedLink(host)).toBe(link);
   for (const name of ["Ana", "Bo"]) {
     await expect(person(host, name)).toBeVisible({ timeout: 20_000 }); // Without asking again
@@ -214,7 +215,7 @@ test("coming back with a different film starts it from the beginning", async ({ 
   await seekTo(host, 40);
   await expect.poll(() => currentTime(ana)).toBeCloseTo(40, 1);
   await host.reload();
-  await host.getByLabel("Pick the film again").setInputFiles(fixture("h264-gop10.mkv"));
+  await comeBack(host, "h264-gop10.mkv");
   await expect(ana.getByText("h264-gop10.mkv")).toBeAttached({ timeout: 20_000 });
   await expect.poll(() => Promise.all([currentTime(host), currentTime(ana)])).toEqual([0, 0]);
   await press(ana, "Play");
@@ -305,6 +306,6 @@ test("ending the room tells everyone, and it can't be carried on", async ({ brow
     await expect(page.locator("video")).toBeHidden();
   }
   await host.getByRole("link", { name: "Start another room" }).click();
-  await expect(host.getByLabel("MP4 or MKV file")).toBeVisible();
+  await expect(host.getByRole("button", { name: "Create room" })).toBeVisible();
   await expect(host.getByText("Carry on with your last room")).toHaveCount(0);
 });

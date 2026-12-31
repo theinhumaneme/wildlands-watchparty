@@ -1,7 +1,11 @@
 import type { Status } from "../net/status";
 
 /** Details of the film and everyone's numbers, for finding out why it stalls. Nobody needs these to watch. */
-export function AdvancedInfo({ status: { stats, members = [], film, duration, convertedAudio } }: { status: Status }) {
+export function AdvancedInfo({
+  status: { stats, members = [], film, duration, convertedAudio, report },
+}: {
+  status: Status;
+}) {
   if (!stats || !film || !duration) {
     return null;
   }
@@ -11,6 +15,24 @@ export function AdvancedInfo({ status: { stats, members = [], film, duration, co
       <p>
         {film.name}. {convertedAudio && `Audio converted from ${convertedAudio.toUpperCase()}. `}Video untouched.
       </p>
+      {report && (
+        <dl>
+          <dt>Video</dt>
+          <dd>
+            {report.video}, {(report.bitrate / 1e6).toFixed(1)} Mbps
+          </dd>
+          <dt>Audio</dt>
+          <dd>{report.audio.join(", ") || "None"}</dd>
+          <dt>Subtitles</dt>
+          <dd>
+            {report.subtitles
+              .map(({ label, isSupported }) => (isSupported ? label : `${label} – not supported`))
+              .join(", ") || "None inside"}
+          </dd>
+          <dt>Suits</dt>
+          <dd>{report.friends === 1 ? "1 friend" : `${report.friends} friends`}, with an upload speed of 50 Mbps</dd>
+        </dl>
+      )}
       <div className="wide">
         <table>
           <thead>

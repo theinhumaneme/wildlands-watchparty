@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Locator, type Page } from "@playwright/test";
 
 export const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/media/${name}`, import.meta.url));
 
@@ -61,13 +61,28 @@ export async function openPage(
 
 /** Hosts a film and returns the link to its room. */
 export async function openFilm(page: Page, file: string, name = "Hana"): Promise<string> {
+  const link = await openEmpty(page, name);
+  await pickFilm(page, fixture(file));
+  return link;
+}
+
+export const pickFilm = (page: Page, file: Parameters<Locator["setInputFiles"]>[0]) =>
+  page.getByLabel("MP4 or MKV file").setInputFiles(file);
+
+/** Opens a room without a film, and returns its link. */
+export async function openEmpty(page: Page, name = "Hana"): Promise<string> {
   await page.goto("/");
-  await page.getByLabel("MP4 or MKV file").setInputFiles(fixture(file));
   const create = page.getByRole("button", { name: "Create room" });
   await expect(create).toBeDisabled(); // Everyone needs a name, the host too
   await page.getByRole("textbox", { name: "Your name" }).fill(name);
   await create.click();
   return copiedLink(page);
+}
+
+/** Goes back into the last room after a refresh, and picks a film again. */
+export async function comeBack(page: Page, file: string): Promise<void> {
+  await page.getByRole("button", { name: "Go back in" }).click();
+  await pickFilm(page, fixture(file));
 }
 
 /** What the button for inviting friends copies. */

@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { fromBase64Url, randomBytes, toBase64Url } from "../../shared/bytes";
-import type { Sealed } from "../../shared/signaling";
+import type { Mandate, Sealed } from "../../shared/signaling";
 import {
   createSigningKeys,
   deriveSignalingKey,
+  exportPublicKey,
+  extendChain,
   formatFragment,
   hashPublicKey,
   parseFragment,
@@ -30,6 +32,51 @@ const sealer = async (
     keys,
     options.host && (await hashPublicKey(options.host.publicKey)),
   );
+
+describe("changing hosts", () => {
+  const publicKey = async (keys: CryptoKeyPair) => toBase64Url(await exportPublicKey(keys.publicKey));
+  const first = async (): Promise<Mandate[]> => [{ pub: await publicKey(hostKeys), sig: "" }];
+  const hand = async (chain: Mandate[], from: CryptoKeyPair, to: CryptoKeyPair, room = ROOM) =>
+    (await extendChain(chain, from.privateKey, room, await publicKey(to)))!;
+  /** Whether a guest with the room's first link listens to `keys` as the host. */
+  const isHost = async (keys: CryptoKeyPair, chain?: Mandate[]) => {
+    const host = new Sealer(ROOM, await deriveSignalingKey(secret, ROOM), keys, undefined, chain);
+    const guest = await sealer(await createSigningKeys(), { host: hostKeys });
+    return (await guest.open("host", "g1", await host.seal("host", "g1", "hi")))?.body === "hi";
+  };
+
+  it("works through any number of hosts, back to the room's creator", async () => {
+    const second = await hand(await first(), hostKeys, guestKeys);
+    const third = await hand(second, guestKeys, otherKeys);
+    expect(await isHost(guestKeys, second)).toBe(true);
+    expect(await isHost(otherKeys, third)).toBe(true);
+    expect(await hand(third, otherKeys, hostKeys)).toEqual(await first()); // Doesn't grow by going back and forth
+    expect(await hand(third, otherKeys, guestKeys)).toEqual(second);
+  });
+
+  it("is refused for anyone the hosts didn't choose", async () => {
+    const second = await hand(await first(), hostKeys, guestKeys);
+    expect(await isHost(otherKeys)).toBe(false); // No chain
+    expect(await isHost(otherKeys, [])).toBe(false);
+    expect(await isHost(otherKeys, second)).toBe(false); // Someone else's chain
+    expect(await isHost(otherKeys, [{ pub: await publicKey(otherKeys), sig: "" }])).toBe(false); // Another creator
+    expect(await isHost(otherKeys, await hand(await first(), otherKeys, otherKeys))).toBe(false); // Signed by themselves
+    expect(await isHost(otherKeys, await hand(await first(), guestKeys, otherKeys))).toBe(false); // Not by the last host
+    expect(await isHost(guestKeys, await hand(await first(), hostKeys, guestKeys, "room-2"))).toBe(false);
+  });
+
+  it("still refuses messages that were sent before", async () => {
+    const chain = await hand(await first(), hostKeys, guestKeys);
+    const key = await deriveSignalingKey(secret, ROOM);
+    const guest = await sealer(otherKeys, { host: hostKeys });
+    const old = await (await sealer(hostKeys)).seal("host", "g1", "old host");
+    const next = await new Sealer(ROOM, key, guestKeys, undefined, chain).seal("host", "g1", "new host");
+    expect((await guest.open("host", "g1", old))?.body).toBe("old host");
+    expect((await guest.open("host", "g1", next))?.body).toBe("new host");
+    expect(await guest.open("host", "g1", old)).toBeNull();
+    expect(await guest.open("host", "g1", next)).toBeNull();
+  });
+});
 
 describe("sealed messages", () => {
   it("reach the other side, both ways", async () => {

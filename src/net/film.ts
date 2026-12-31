@@ -36,7 +36,10 @@ const isFilmRequest: Check<FilmRequest> = either(
 export const parseFilmRequest = (data: unknown): FilmRequest | null => parseJson(data, isFilmRequest, 1000);
 
 /** Answers one guest's film requests from the host's file, in the order they arrive. */
-export function serveFilm(channel: RTCDataChannel, current: () => { filmId: string; file: Blob }): void {
+export function serveFilm(
+  channel: RTCDataChannel,
+  current: () => { film: { filmId: string }; file: Blob } | undefined,
+): void {
   const open = new Set<number>();
   let queue = Promise.resolve();
   channel.bufferedAmountLowThreshold = FILM_LOW_WATER;
@@ -68,9 +71,9 @@ export function serveFilm(channel: RTCDataChannel, current: () => { filmId: stri
       return;
     }
     const { r, start } = request;
-    const { filmId, file } = current();
-    const end = Math.min(request.end, start + FILM_MAX_REQUEST, file.size);
-    if (request.film !== filmId || start >= end || open.size >= FILM_MAX_OPEN || open.has(r)) {
+    const { film, file } = current() ?? {};
+    const end = Math.min(request.end, start + FILM_MAX_REQUEST, file?.size ?? 0);
+    if (!file || request.film !== film?.filmId || start >= end || open.size >= FILM_MAX_OPEN || open.has(r)) {
       channel.send(frame(r, FLAG_ERROR));
       return;
     }

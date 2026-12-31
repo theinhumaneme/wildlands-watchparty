@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import { NAME_MAX } from "../../shared/constants";
 import { HOST_ID } from "../../shared/signaling";
-import type { Status } from "../net/status";
+import type { HostSession, Status } from "../net/status";
+import { Confirm } from "./Confirm";
 
 export function NameField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
@@ -44,14 +45,14 @@ export function YourRole({ name, isHost }: { name: string | undefined; isHost: b
   );
 }
 
-/** Everyone in the room. Only the host passes `remove`. */
+/** Everyone in the room. With `host`, they can be made the host or removed. */
 export function People({
-  status: { members, you },
-  remove,
+  status: { members, you, film },
+  host,
   children,
 }: {
   status: Status;
-  remove?: (id: string) => void;
+  host: HostSession | undefined;
   children?: ReactNode;
 }) {
   if (!members) {
@@ -77,10 +78,21 @@ export function People({
               {id === you && " (you)"} <Role isHost={id === HOST_ID} />
               {status !== "ready" && <em> {STATUS_TEXT[status]}</em>}
             </span>
-            {remove && id !== you && (
-              <button className="plain" aria-label={`Remove ${name}`} onClick={() => remove(id)}>
-                Remove
-              </button>
+            {host && id !== you && (
+              <div className="person-actions">
+                <Confirm
+                  className="plain"
+                  label={`Make ${name} the host`}
+                  question={film ? "The film stops, and they pick the next one." : "They run the room from then on."}
+                  yes="Make host"
+                  onYes={() => host.makeHost(id)}
+                >
+                  Make host
+                </Confirm>
+                <button className="plain" aria-label={`Remove ${name}`} onClick={() => host.remove(id)}>
+                  Remove
+                </button>
+              </div>
             )}
           </li>
         ))}

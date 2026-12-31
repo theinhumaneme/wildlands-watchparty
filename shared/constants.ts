@@ -45,7 +45,6 @@ export const CHAT_BURST_TIME = 5000;
 /** Longest subtitle line, in characters, and most bytes of them in one message. */
 export const SUBTITLE_LINE_MAX = 2000;
 export const CUES_BATCH_BYTES = 47 * 1024;
-/** Furthest that subtitles can be shifted, and by how much at a time, in seconds. */
 /** Settings for sound and subtitles: `start` is the usual value, and `step` is what a button changes. */
 export const TUNING = {
   /** Seconds to play the sound later than the film says, or earlier if negative. */
@@ -74,3 +73,14 @@ export const SERVER_MAX_MESSAGE = 64 * 1024;
 export const SERVER_MAX_PER_SECOND = 50;
 /** How long the server remembers an empty room, in milliseconds. */
 export const ROOM_LIFETIME = 24 * 60 * 60 * 1000;
+/** How long a host has to be gone before someone else in the room may take over, in milliseconds. */
+export const TAKEOVER_AFTER = 30_000;
+/**
+ * How often everyone tells the server that they're still there, and after how long without that a host counts as gone,
+ * in milliseconds. Browsers may slow the timers of a hidden page down to once a minute.
+ */
+export const ALIVE_INTERVAL = 10_000;
+export const SILENT_AFTER = 75_000;
+/** The most hosts in a row that one room can have had, and the most people who may take over. */
+export const CHAIN_MAX = 20;
+export const HEIRS_MAX = 50;

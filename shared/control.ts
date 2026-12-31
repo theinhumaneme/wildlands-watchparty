@@ -1,4 +1,5 @@
-import { CHAT_KEPT, CHAT_MAX, NAME_MAX, ROOM_SIZE } from "./constants";
+import { CHAT_KEPT, CHAT_MAX, HEIRS_MAX, NAME_MAX, ROOM_SIZE } from "./constants";
+import { isChain, type Mandate } from "./signaling";
 import { isSubtitleLines, isTracks, type SubtitleLine, type Tracks } from "./tracks";
 import { array, boolean, either, integer, literal, number, object, optional, string, type Check } from "./validate";
 
@@ -76,12 +77,14 @@ export type ToHost =
   | { t: "status"; film: string; status: MemberStatus }
   | { t: "keep-playing" }
   | { t: "chat"; text: string }
-  | { t: "stats"; stats: Stats };
+  | { t: "stats"; stats: Stats }
+  /** The hash of the token this guest would take over with. */
+  | { t: "heir"; hash: string };
 
 export type ToGuest =
   | { t: "pong"; sentAt: number; hostTime: number }
   /** The first message on every connection. `you` is the receiver's own ID. */
-  | { t: "welcome"; members: Person[]; you: string; film: Film; state: RoomState }
+  | { t: "welcome"; members: Person[]; you: string; film: Film | null; state: RoomState | null }
   /** Everyone in the room, host first. */
   | { t: "members"; members: Person[] }
   | { t: "film"; film: Film; state: RoomState }
@@ -91,8 +94,17 @@ export type ToGuest =
   | { t: "tracks"; film: string; tracks: Tracks }
   /** Subtitles found so far. `scanned` is how much of the film has been searched, from 0 to 1. */
   | { t: "cues"; film: string; lines: SubtitleLine[]; scanned: number }
+  /** What this guest needs to take over if the host goes: why they may, and everyone who has been let in. */
+  | { t: "deputy"; chain: Mandate[]; approved: Approved[] }
   /** Everyone's stats, by ID, and what the host sends in total, in bytes per second. */
   | { t: "stats"; people: (Stats & { id: string })[]; upload: number };
+
+/** Someone who doesn't have to ask to come in, longest known first. */
+export interface Approved {
+  key: string;
+  /** The hash of the token they would take over with, if they've told. */
+  heir: string | null;
+}
 
 const id = string(64, 1);
 const isStatus: Check<MemberStatus> = literal("checking", "loading", "ready", "away", "blocked");
@@ -130,11 +142,12 @@ export const isToHost: Check<ToHost> = either(
   object({ t: literal("keep-playing") }),
   object({ t: literal("chat"), text: chatText }),
   object({ t: literal("stats"), stats: object(stats) }),
+  object({ t: literal("heir"), hash: string(43, 43) }),
 ) as Check<ToHost>;
 
 export const isToGuest: Check<ToGuest> = either(
   object({ t: literal("pong"), sentAt: number, hostTime: number }),
-  object({ t: literal("welcome"), members: isMembers, you: id, film: isFilm, state: isState }),
+  object({ t: literal("welcome"), members: isMembers, you: id, film: orNone(isFilm), state: orNone(isState) }),
   object({ t: literal("members"), members: isMembers }),
   object({ t: literal("film"), film: isFilm, state: isState }),
   object({ t: literal("state"), state: isState }),
@@ -152,5 +165,10 @@ export const isToGuest: Check<ToGuest> = either(
   }),
   object({ t: literal("tracks"), film: id, tracks: isTracks }),
   object({ t: literal("cues"), film: id, lines: isSubtitleLines, scanned: number }),
+  object({
+    t: literal("deputy"),
+    chain: isChain,
+    approved: array(object({ key: string(200, 1), heir: orNone(string(43, 43)) }), HEIRS_MAX),
+  }),
   object({ t: literal("stats"), people: array(object({ id, ...stats }), ROOM_SIZE), upload: number }),
 );

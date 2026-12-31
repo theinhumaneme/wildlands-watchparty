@@ -1,5 +1,12 @@
-import { SERVER_MAX_PER_SECOND } from "../../shared/constants";
-import type { ErrorCode, FromServer, IceServer, ToServer } from "../../shared/signaling";
+import { ALIVE_INTERVAL, SERVER_MAX_PER_SECOND } from "../../shared/constants";
+import {
+  ALIVE,
+  ALIVE_ANSWER,
+  type ErrorCode,
+  type FromServer,
+  type IceServer,
+  type ToServer,
+} from "../../shared/signaling";
 import type { Opened, Sealer } from "../crypto/sealing";
 
 const RETRY_DELAYS = [500, 1000, 2000, 5000, 10_000];
@@ -10,6 +17,11 @@ export interface SignalingEvents {
   onReady: (hostOnline: boolean) => void;
   onSealed: (from: string, message: Opened) => void;
   onHostOnline?: () => void;
+  onHostOffline?: () => void;
+  /** This guest is the host now. */
+  onClaimed?: () => void;
+  /** This host has handed the room over. */
+  onTransferred?: () => void;
   onPeerGone?: (peerId: string) => void;
   /** The server can't be reached, and won't be tried again. */
   onStopped: (reason: ErrorCode | "replaced") => void;
@@ -22,6 +34,8 @@ export class Signaling {
   private stopped = false;
   private failures = 0;
   private sentAt: number[] = [];
+  private heirs?: string[];
+  private readonly timer = setInterval(() => this.sayAlive(), ALIVE_INTERVAL);
   private iceRequests: ((servers: IceServer[]) => void)[] = [];
   /** Sealing and opening take time, so these keep messages in order. */
   private outgoing: Promise<void> = Promise.resolve();
@@ -55,6 +69,29 @@ export class Signaling {
     });
   }
 
+  /** Tells the server who may take over. Only for the host. */
+  setHeirs(hashes: string[]): void {
+    if (hashes.join() !== this.heirs?.join()) {
+      this.heirs = hashes;
+      this.send({ t: "heirs", hashes });
+    }
+  }
+
+  /** Makes the guest with this ID and token hash the host. */
+  transfer(peerId: string, hash: string): void {
+    this.send({ t: "transfer", to: peerId, hash });
+  }
+
+  /** Asks to take over from a host who's gone. */
+  claim(token: string): void {
+    this.send({ t: "claim", token });
+  }
+
+  /** Has the server forget the room. */
+  end(): void {
+    this.send({ t: "end" });
+  }
+
   /** Resolves once everything sent so far has been handed to the browser. */
   async flush(): Promise<void> {
     await this.outgoing;
@@ -62,6 +99,7 @@ export class Signaling {
 
   close(): void {
     this.stopped = true;
+    clearInterval(this.timer);
     this.socket?.close();
   }
 
@@ -70,8 +108,14 @@ export class Signaling {
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(url);
     this.socket = socket;
-    socket.onopen = () => this.send(this.hello);
+    socket.onopen = () => {
+      this.send(this.hello);
+      this.sayAlive();
+    };
     socket.onmessage = ({ data }) => {
+      if (data === ALIVE_ANSWER) {
+        return;
+      }
       this.incoming = this.incoming
         .then(() => this.receive(JSON.parse(data as string) as FromServer))
         .catch((error: unknown) => console.error("[signaling] could not handle a message", error));
@@ -96,6 +140,9 @@ export class Signaling {
         if (this.iceRequests.length > 0) {
           this.send({ t: "ice" }); // The connection dropped before the answer came
         }
+        if (this.heirs) {
+          this.send({ t: "heirs", hashes: this.heirs });
+        }
         return this.events.onReady(message.hostOnline);
       case "relay": {
         const opened = this.self && (await this.sealer.open(message.from, this.self, message.msg));
@@ -105,6 +152,12 @@ export class Signaling {
         return this.iceRequests.splice(0).forEach((resolve) => resolve(message.iceServers));
       case "host-online":
         return this.events.onHostOnline?.();
+      case "host-offline":
+        return this.events.onHostOffline?.();
+      case "claimed":
+        return this.events.onClaimed?.();
+      case "transferred":
+        return this.events.onTransferred?.();
       case "peer-gone":
         this.sealer.forget(message.peerId);
         return this.events.onPeerGone?.(message.peerId);
@@ -125,6 +178,12 @@ export class Signaling {
   private send(message: ToServer): void {
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.socket.send(JSON.stringify(message));
+    }
+  }
+
+  private sayAlive(): void {
+    if (this.socket?.readyState === WebSocket.OPEN) {
+      this.socket.send(ALIVE);
     }
   }
 

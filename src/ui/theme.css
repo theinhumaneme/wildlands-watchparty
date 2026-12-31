@@ -264,13 +264,6 @@ body:not(:has(.player-area:not([hidden]))) {
     grid-template-columns: 1fr 28rem;
   }
 }
-.start {
-  display: grid;
-  gap: 1rem;
-}
-.start > [aria-live]:empty {
-  display: none;
-}
 .drop {
   display: grid;
   justify-items: center;
@@ -335,7 +328,7 @@ dl + p {
   margin-bottom: 1rem;
 }
 /* Before there's a film to see, what's happening is all there is to see */
-main:has(.player-area[hidden]):not(:has(.welcome, .join)) .status:not(:empty) {
+main:has(.player-area[hidden]):not(:has(.welcome, .join, .side)) .status:not(:empty) {
   max-width: 34rem;
   margin: 24vh auto 1rem;
   font-size: 1.375rem;
@@ -359,6 +352,29 @@ main:has(.player-area[hidden]):not(:has(.welcome, .join)) .status:not(:empty) {
 }
 .room > * {
   min-width: 0;
+}
+/* Where the film will be */
+.stage {
+  display: grid;
+  align-content: center;
+  gap: 1rem;
+  min-height: min(27rem, 45vh);
+  color: var(--quiet);
+  text-align: center;
+}
+.stage .requests:empty {
+  display: none;
+}
+.stage .card {
+  color: var(--text);
+}
+.pick {
+  display: grid;
+  gap: 1rem;
+}
+.stage .drop {
+  padding-block: 4rem;
+  color: var(--text);
 }
 .player {
   position: relative;
@@ -777,8 +793,19 @@ ol {
   gap: 0.625rem;
   min-height: 2.75rem;
 }
-.people button {
+.person-actions {
+  display: flex;
   margin-left: auto;
+}
+.person-actions button {
+  padding-inline: 0.625rem;
+}
+.people li:has(.card) {
+  flex-wrap: wrap;
+}
+.person-actions:has(.card) {
+  flex: 1 0 100%;
+  flex-wrap: wrap;
 }
 .people em {
   display: block;

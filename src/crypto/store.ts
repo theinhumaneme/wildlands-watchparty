@@ -1,89 +1,85 @@
 import { SAVED_ROOM_LIFETIME } from "../../shared/constants";
-import type { Bytes } from "../../shared/bytes";
-import type { ChatMessage, Film } from "../../shared/control";
-import type { SubtitleLine, SubtitleTrack, Tracks } from "../../shared/tracks";
-import { createSigningKeys } from "./keys";
+import type { Approved, ChatMessage, Film } from "../../shared/control";
+import type { Mandate } from "../../shared/signaling";
+import type { SubtitleLine, SubtitleTrack, Tracks, Tuning } from "../../shared/tracks";
+import type { LinkSecrets } from "./keys";
 
 const DATABASE = "wildlands";
-const VERSION = 2;
-type StoreName = "guest-keys" | "host-rooms";
+const VERSION = 3;
+const ROOMS = "rooms";
 
-/** What the host chose for everyone. */
-export interface SavedSettings extends Pick<Tracks, "hostAudio" | "hostSubtitles" | "hostTuning"> {
+/** What the host chose for everyone, for one film. */
+export interface FilmSettings extends Pick<Tracks, "hostAudio" | "hostSubtitles" | "hostTuning"> {
   /** From the subtitle files that the host added. */
   addedTracks: SubtitleTrack[];
   addedLines: readonly SubtitleLine[];
 }
 
-/** Everything the host needs to carry on with a room after a refresh. */
+/** Everything this browser needs to come back to a room, as its host or as a member. */
 export interface SavedRoom {
   roomId: string;
-  roomSecret: Bytes;
+  secrets: LinkSecrets;
+  /** Identify this person in the room. The private key can't be read. */
   keys: CryptoKeyPair;
-  /** Proves to the room server that this is the host. */
+  /** Proves to the room server that this is the host, for as long as they are. */
   token: string;
-  /** The host's name. */
   name: string;
-  film: Film;
-  position: number;
-  approvedKeys: string[];
-  chat?: readonly ChatMessage[];
-  /** Rooms saved by an older version of this page don't have it. */
-  settings?: SavedSettings;
+  isHost: boolean;
+  /** The public key of the host when this person was last in the room, to notice that it's someone else. */
+  hostKey?: string;
+  /** Whether they've been let in. */
+  isIn: boolean;
+  /** Why this person may host the room. Empty until a host has allowed it. */
+  chain: Mandate[];
+  approved: Approved[];
+  chat: readonly ChatMessage[];
+  tuning: Tuning;
+  /** The last film this person showed as the host. */
+  film?: { film: Film; position: number; settings: FilmSettings } | undefined;
   savedAt: number;
 }
 
-/**
- * This browser's key for a room, made on the first visit. Keeping it is what lets an approved guest come back without
- * asking. If the browser won't store it, the key lasts until the page closes.
- */
-export async function guestKeysFor(roomId: string): Promise<CryptoKeyPair> {
+/** Problems are only logged: without storage the room works until the page closes. */
+export async function saveRoom(room: SavedRoom): Promise<void> {
   try {
-    const store = await openStore("guest-keys");
-    const stored = await finish<CryptoKeyPair | undefined>(store("readonly").get(roomId));
-    if (stored) {
-      return stored;
-    }
-    const keys = await createSigningKeys();
-    await finish(store("readwrite").put(keys, roomId));
-    return keys;
+    const store = await openStore();
+    await finish(store("readwrite").put({ ...room, savedAt: Date.now() }, room.roomId));
   } catch (error) {
-    console.warn("[store] this browser won't keep the room key", error);
-    return createSigningKeys();
+    console.warn("[store] this browser won't save the room", error);
   }
 }
 
-export async function saveRoom(room: SavedRoom): Promise<void> {
-  const store = await openStore("host-rooms");
-  await finish(store("readwrite").put(room, room.roomId));
-}
-
 export async function deleteRoom(roomId: string): Promise<void> {
-  const store = await openStore("host-rooms");
+  const store = await openStore();
   await finish(store("readwrite").delete(roomId));
 }
 
-/** The room this browser hosted last, unless it ended or is too old. */
-export async function lastRoom(): Promise<SavedRoom | undefined> {
-  const store = await openStore("host-rooms");
+export const savedRoom = async (roomId: string): Promise<SavedRoom | undefined> =>
+  (await savedRooms()).find((room) => room.roomId === roomId);
+
+/** The room this browser was in last, unless it ended or is too old. */
+export const lastRoom = async (): Promise<SavedRoom | undefined> => (await savedRooms()).find(({ isIn }) => isIn);
+
+/** Newest first. Forgets those that are too old. */
+async function savedRooms(): Promise<SavedRoom[]> {
+  const store = await openStore();
   const rooms = await finish<SavedRoom[]>(store("readonly").getAll());
   const isOld = ({ savedAt }: SavedRoom) => Date.now() - savedAt > SAVED_ROOM_LIFETIME;
   await Promise.all(rooms.filter(isOld).map(({ roomId }) => deleteRoom(roomId)));
-  return rooms.filter((room) => !isOld(room)).sort((a, b) => b.savedAt - a.savedAt)[0];
+  return rooms.filter((room) => !isOld(room)).sort((a, b) => b.savedAt - a.savedAt);
 }
 
-async function openStore(name: StoreName): Promise<(mode: IDBTransactionMode) => IDBObjectStore> {
+async function openStore(): Promise<(mode: IDBTransactionMode) => IDBObjectStore> {
   const request = indexedDB.open(DATABASE, VERSION);
   request.onupgradeneeded = () => {
-    for (const store of ["guest-keys", "host-rooms"] satisfies StoreName[]) {
-      if (!request.result.objectStoreNames.contains(store)) {
-        request.result.createObjectStore(store);
-      }
+    for (const old of [...request.result.objectStoreNames]) {
+      request.result.deleteObjectStore(old); // Rooms from before they could change hosts don't work any more
     }
+    request.result.createObjectStore(ROOMS);
   };
   const database = await finish(request);
   database.onversionchange = () => database.close(); // Another tab has a newer version of this page
-  return (mode) => database.transaction(name, mode).objectStore(name);
+  return (mode) => database.transaction(ROOMS, mode).objectStore(ROOMS);
 }
 
 function finish<T>(request: IDBRequest<T>): Promise<T> {

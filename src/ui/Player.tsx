@@ -177,7 +177,7 @@ function noticeText({ name, did, position = 0 }: Notice): string {
     case "keep-playing":
       return `${name} chose to keep playing`;
     case "film":
-      return `${name} picked another film`;
+      return `${name} picked a film`;
   }
 }
 

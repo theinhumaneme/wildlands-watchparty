@@ -13,48 +13,43 @@ import {
   openFilm,
   openPage,
   seekTo,
+  openEmpty,
+  pickFilm,
 } from "./room";
 
-const pick = (page: Page, file: string) => page.getByLabel("MP4 or MKV file").setInputFiles(file);
-const create = (page: Page) => page.getByRole("button", { name: "Create room" });
-
-test("the file check shows what's in a film", async ({ browser }) => {
+test("advanced info shows what's in a film", async ({ browser }) => {
   const page = await openPage(browser, "host");
-  await page.goto("/");
-  await pick(page, fixture("h264-two-audio-subs.mkv"));
-  const report = page.getByRole("region", { name: "h264-two-audio-subs.mkv" });
-  await expect(report).toContainText("00:02:00");
-  await expect(report).toContainText("H.264, 8-bit, 640 × 360");
-  await expect(report).toContainText("English (AAC stereo), Japanese (AAC stereo)");
-  await expect(report).toContainText("English (SRT), Japanese (ASS)");
-  await expect(report).toContainText("4 friends");
-  await pick(page, fixture("hevc10-aac.mkv"));
-  await expect(page.getByRole("region", { name: "hevc10-aac.mkv" })).toContainText("HEVC, 10-bit");
+  await openFilm(page, "h264-two-audio-subs.mkv");
+  await page.getByText("Advanced info", { exact: true }).click({ timeout: 20_000 });
+  const info = page.locator(".stats");
+  await expect(info).toContainText("H.264, 8-bit, 640 × 360");
+  await expect(info).toContainText("English (AAC stereo), Japanese (AAC stereo)");
+  await expect(info).toContainText("English (SRT), Japanese (ASS)");
+  await expect(info).toContainText("4 friends");
+  await page.getByLabel("Change film").setInputFiles(fixture("hevc10-aac.mkv"));
+  await expect(info).toContainText("HEVC, 10-bit");
 });
 
 test("a file that can't be used says why, and another can be picked", async ({ browser }) => {
   const page = await openPage(browser, "host");
-  await page.goto("/");
-  await page.getByRole("textbox", { name: "Your name" }).fill("Hana");
-  await page
-    .getByLabel("MP4 or MKV file")
-    .setInputFiles({ name: "notes.mkv", mimeType: "video/x-matroska", buffer: Buffer.from("not a film") });
-  await expect(page.getByText(/^notes\.mkv can't be used\. \S/)).toBeVisible();
-  await expect(create(page)).toBeDisabled();
-  await pick(page, fixture("h264-aac.mp4"));
-  await expect(create(page)).toBeEnabled();
-  await expect(page.getByText(/can't be used/)).toHaveCount(0);
+  await openEmpty(page);
+  await pickFilm(page, { name: "notes.mkv", mimeType: "video/x-matroska", buffer: Buffer.from("not a film") });
+  await expect(page.getByRole("status")).toHaveClass(/error/);
+  await expect(page.getByRole("status")).toHaveText(/\S/);
+  await pickFilm(page, fixture("h264-aac.mp4"));
+  await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("");
 });
 
 test("a film can be dropped on the page", async ({ browser }) => {
   const page = await openPage(browser, "host");
-  await page.goto("/");
+  await openEmpty(page);
   await page.getByLabel("MP4 or MKV file").evaluate((input) => {
     const dataTransfer = new DataTransfer();
     dataTransfer.items.add(new File(["not a film"], "dropped.mkv"));
     input.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
   });
-  await expect(page.getByText(/^dropped\.mkv can't be used/)).toBeVisible();
+  await expect(page.getByRole("status")).toHaveClass(/error/);
 });
 
 test("a film too large for most connections gets a warning, but can be used", async ({ browser }) => {
@@ -70,25 +65,28 @@ test("a film too large for most connections gets a warning, but can be used", as
     await handle.truncate(size + 0x40000000);
     await handle.close();
     const page = await openPage(browser, "host");
-    await page.goto("/");
-    await page.getByRole("textbox", { name: "Your name" }).fill("Hana");
-    await pick(page, large);
-    await expect(page.getByText("0 friends, with an upload speed of 50 Mbps")).toBeVisible();
+    await openEmpty(page);
+    await pickFilm(page, large);
     await expect(page.getByText(/most connections can't send it fast enough/)).toBeVisible();
-    await expect(create(page)).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
   } finally {
     await rm(folder, { recursive: true });
   }
 });
 
 for (const device of ["iPhone 15", "iPad Pro 11", "Pixel 7"]) {
-  test(`${device}: hosting needs a computer`, async ({ browser }) => {
+  test(`${device}: can host a room, but not play a film for it`, async ({ browser }) => {
     const { defaultBrowserType: _, ...options } = devices[device]!;
-    const page = await (await browser.newContext(options)).newPage();
-    await page.goto("/");
-    await expect(page.getByText(/^Starting a room needs a computer/)).toBeVisible();
-    await expect(page.locator("input[type=file]")).toHaveCount(0);
-    await expectFits(page);
+    const phone = await (await browser.newContext(options)).newPage();
+    const link = await openEmpty(phone);
+    await expect(phone.getByText(/^Films play from a computer/)).toBeVisible();
+    await expect(phone.locator("input[type=file]")).toHaveCount(0);
+    await expectFits(phone);
+    const guest = await openPage(browser, "guest");
+    await askToJoin(guest, link, "Ana");
+    await letIn(phone, "Ana");
+    await expect(guest.getByText("Hana hasn't picked a film yet.")).toBeVisible();
+    await expectFits(phone);
   });
 }
 
@@ -258,8 +256,7 @@ test("every screen fits a phone 360 pixels wide, with chat below the film", asyn
   const host = await openPage(browser, "host", small);
   await host.goto("/");
   await expectFits(host);
-  await pick(host, fixture("h264-two-audio-subs.mkv"));
-  await expect(host.getByRole("region", { name: "h264-two" })).toBeVisible();
+  await openEmpty(host, "H".repeat(30));
   await expectFits(host);
   const link = await openFilm(host, "h264-two-audio-subs.mkv", "H".repeat(30));
   const guest = await openPage(browser, "guest", small);

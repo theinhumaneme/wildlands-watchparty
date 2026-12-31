@@ -10,6 +10,7 @@ import {
   openPage,
   seekTo,
   measureSync,
+  comeBack,
 } from "./room";
 
 const TWO = "h264-two-audio-subs.mkv";
@@ -193,7 +194,7 @@ test("the host's tracks, settings and added subtitles are still there after a re
   await expect(shown(bo)).toHaveText("Line at 40 s");
 
   await host.reload();
-  await host.getByLabel("Pick the film again").setInputFiles(fixture(TWO));
+  await comeBack(host, TWO);
   await expect(person(host, "Ana")).toBeVisible({ timeout: 20_000 });
   await expect(person(host, "Ana")).not.toContainText("loading");
   const late = await openPage(browser, "late");
@@ -226,7 +227,7 @@ test("the host's tracks, settings and added subtitles are still there after a re
   await host.getByLabel("Change film").setInputFiles(fixture("h264-aac.mkv"));
   await expect(ana.getByText("h264-aac.mkv")).toBeAttached();
   await host.reload();
-  await host.getByLabel("Pick the film again").setInputFiles(fixture("h264-aac.mkv"));
+  await comeBack(host, "h264-aac.mkv");
   await expect(audio(host)).toBeVisible({ timeout: 20_000 });
   await expect(subtitles(host)).not.toContainText("own.srt");
   await openSettings(host, "Audio delay");
@@ -366,7 +367,7 @@ test("chat reaches everyone in order, as plain text, under the sender's real nam
 
   await host.reload();
   await expect(host.getByText("Carry on with your last room")).toBeVisible();
-  await host.getByLabel("Pick the film again").setInputFiles("test/fixtures/media/h264-aac.mkv");
+  await comeBack(host, "h264-aac.mkv");
   await expect(lines(host)).toHaveCount(6);
   await expect(person(host, "Ana")).toBeVisible({ timeout: 20_000 });
   await say(host, "back");
