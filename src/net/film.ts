@@ -149,8 +149,8 @@ export function serveFilm(
 }
 
 /** Waits until there's little enough waiting to be sent. */
-export function drained(channel: RTCDataChannel): Promise<void> {
-  if (channel.readyState !== "open" || channel.bufferedAmount <= FILM_HIGH_WATER) {
+export function drained(channel: RTCDataChannel, limit = FILM_HIGH_WATER): Promise<void> {
+  if (channel.readyState !== "open" || channel.bufferedAmount <= limit) {
     return Promise.resolve();
   }
   return new Promise((resolve) => {

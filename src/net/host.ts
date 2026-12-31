@@ -2,7 +2,7 @@ import { BlobSource } from "mediabunny";
 import { randomId } from "../../shared/bytes";
 import {
   BUFFER_AHEAD_SECONDS,
-  FILM_LOW_WATER,
+  CUES_IN_LINE,
   LANES_MAX,
   PIECE,
   PRINTS_BATCH,
@@ -17,7 +17,7 @@ import { parseJson } from "../../shared/validate";
 import { deriveSignalingKey, extendChain } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
 import { deleteRoom, saveRoom, type FilmSettings, type SavedRoom } from "../crypto/store";
-import { describeFilm, describeSubtitles } from "../media/check";
+import { describeFilm, describeSubtitles, findOpening } from "../media/check";
 import { testVideo } from "../media/codec";
 import { FilmPlayer } from "../media/player";
 import { scanSubtitles } from "../media/scan";
@@ -42,6 +42,11 @@ interface Connection {
   control: RTCDataChannel;
   /** Extra connections that a guest far away has asked for, by their number. */
   lanes: Map<number, Peer>;
+  /** The film whose subtitles they get. Opening it comes first. */
+  linesOf?: string;
+  /** Subtitles that are still to be sent. */
+  cues: Extract<ToGuest, { t: "cues" }>[];
+  isSendingLines: boolean;
   /** Whether it ever worked. */
   isOpen: boolean;
   bytesSent: number;
@@ -159,8 +164,10 @@ export async function hostRoom(
     lines.add(found);
     scanned = progress;
     onStatus({ scanned });
-    for (const batch of found.length > 0 ? inBatches(found) : [[]]) {
-      sendToAll({ t: "cues", film: showing.film.filmId, lines: batch, scanned });
+    for (const connection of connections.values()) {
+      if (connection.linesOf === showing.film.filmId) {
+        void sendLines(connection, found);
+      }
     }
   };
   /** Lists the tracks of a new film, and starts looking for the subtitles inside it. */
@@ -360,6 +367,8 @@ export async function hostRoom(
       peer,
       control,
       lanes: new Map(),
+      cues: [],
+      isSendingLines: false,
       isOpen: false,
       bytesSent: 0,
       printing: Promise.resolve(),
@@ -388,7 +397,6 @@ export async function hostRoom(
         send(control, { t: "tracks", film: film.filmId, tracks });
       }
       inBatches(chat.messages).forEach((messages) => send(control, { t: "chat", messages }));
-      void sendAllLines(control);
     };
     control.onclose = () => lost(member, number);
     control.onmessage = ({ data }) => {
@@ -449,23 +457,37 @@ export async function hostRoom(
           lobby.setHeir(member.key, message.hash);
           return shareHeirs();
         case "status":
-          return message.film === showing?.film.filmId ? report(member.id, message.status) : undefined;
+          if (message.film !== showing?.film.filmId) {
+            return;
+          }
+          if (message.status !== "checking" && message.status !== "stuck" && connection.linesOf !== message.film) {
+            connection.linesOf = message.film;
+            void sendLines(connection, lines.from(room.position));
+          }
+          return report(member.id, message.status);
       }
     };
     peer.offer();
   };
 
   /** Subtitles can be a few megabytes, so they're sent bit by bit to leave room for everything else. */
-  const sendAllLines = async (control: RTCDataChannel) => {
-    control.bufferedAmountLowThreshold = FILM_LOW_WATER;
-    const current = showing;
-    for (const batch of current ? inBatches(lines.all()) : []) {
-      await drained(control);
-      if (!current || showing !== current) {
-        return;
-      }
-      send(control, { t: "cues", film: current.film.filmId, lines: batch, scanned });
+  const sendLines = async (connection: Connection, found: SubtitleLine[]) => {
+    const { control, cues } = connection;
+    const film = connection.linesOf!;
+    const batches = found.length > 0 ? inBatches(found, CUES_IN_LINE) : [[]];
+    cues.push(...batches.map((batch) => ({ t: "cues" as const, film, lines: batch, scanned })));
+    if (connection.isSendingLines) {
+      return;
     }
+    connection.isSendingLines = true;
+    control.bufferedAmountLowThreshold = CUES_IN_LINE;
+    for (let next = cues.shift(); next; next = cues.shift()) {
+      await drained(control, CUES_IN_LINE);
+      if (next.film === showing?.film.filmId) {
+        send(control, next);
+      }
+    }
+    connection.isSendingLines = false;
   };
 
   /**
@@ -573,12 +595,13 @@ export async function hostRoom(
       }
       return;
     }
+    const opening = await findOpening(file, video);
     if (!isLatest()) {
       return;
     }
     showing?.player.stop();
     follower.reset();
-    const film: Film = before?.film ?? { filmId: randomId(8), name: file.name, size: file.size };
+    const film: Film = { ...(before?.film ?? { filmId: randomId(8), name: file.name, size: file.size }), opening };
     room.changeFilm(film.filmId, player.duration, before?.position);
     const next = (showing = { film, file, player, prints: new Map() });
     sharing.startOver();

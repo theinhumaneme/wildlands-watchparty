@@ -66,6 +66,8 @@ export const LANES_FROM = 50;
 export const LANE_SPACING = 16;
 export const LANES_MAX = 16;
 export const LANE_REST = 10_000;
+/** How long the usual connection is kept free for setting them up, in milliseconds. */
+export const LANES_SETUP = 5000;
 /** Bytes asked for at once over one of them, which fit in one message, and how many of these can be on their way. */
 export const LANE_PART = 16 * 1024;
 export const LANE_OPEN = 4;
@@ -75,6 +77,9 @@ export const LANE_PAUSE = 200;
 /** Limits for how long such a part may take before it's asked for again over another, in milliseconds. */
 export const LANE_PATIENCE_MIN = 500;
 export const LANE_PATIENCE_MAX = 5000;
+/** The most that guests are told to get at once for opening a film, in bytes and in separate ranges. */
+export const OPENING_LIMIT = 16 * 1024 * 1024;
+export const OPENING_RANGES = 16;
 /** Film bytes carried by one data channel message. Stays under every browser's message size limit. */
 export const FILM_CHUNK = 60 * 1024;
 /** Stop sending above this much unsent data, and resume below the lower mark. */
@@ -98,6 +103,8 @@ export const CHAT_BURST_TIME = 5000;
 /** Longest subtitle line, in characters, and most bytes of them in one message. */
 export const SUBTITLE_LINE_MAX = 2000;
 export const CUES_BATCH_BYTES = 47 * 1024;
+/** Bytes of subtitles in line to be sent at any time, so that what keeps everyone together never waits long. */
+export const CUES_IN_LINE = 16 * 1024;
 /** Settings for sound and subtitles: `start` is the usual value, and `step` is what a button changes. */
 export const TUNING = {
   /** Seconds to play the sound later than the film says, or earlier if negative. */

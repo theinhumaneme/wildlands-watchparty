@@ -9,6 +9,7 @@ import {
   LANE_TRIES,
   LANES_FROM,
   LANES_MAX,
+  LANES_SETUP,
   PIECES_OPEN,
 } from "../../shared/constants";
 import type { Bytes } from "../../shared/bytes";
@@ -24,9 +25,11 @@ import { Peer } from "./peer";
  */
 export class Lanes {
   private readonly lanes = new Map<number, { peer: Peer; channel: RTCDataChannel }>();
-  private wanted = 0;
+  /** How many there should be, once it's known how far away the host is. */
+  private wanted?: number;
   private next = 0;
   private restsUntil = 0;
+  private firstAt?: number;
 
   constructor(
     private readonly iceServers: RTCIceServer[],
@@ -39,19 +42,28 @@ export class Lanes {
     return [...this.lanes.values()].map(({ channel }) => channel).filter(({ readyState }) => readyState === "open");
   }
 
-  /** Whether the host is so far away that these are used, though they may not be open yet. */
+  /** Whether the host is so far away that these are used, or may be. They may not be open yet. */
   get areNeeded(): boolean {
-    return this.wanted > 0;
+    return this.wanted !== 0;
+  }
+
+  /**
+   * Whether the usual connection has to be kept free for now, because these are set up through it. Behind film that's
+   * already on its way, that took 25 seconds instead of one.
+   */
+  get areOpening(): boolean {
+    const isLate = performance.now() - (this.firstAt ?? Infinity) > LANES_SETUP;
+    return this.wanted === undefined || (this.channels.length < this.wanted / 2 && !isLate);
   }
 
   /** Opens as many as this distance needs, in milliseconds there and back. Nearby, the usual connection is enough. */
   fit(roundTrip: number): void {
     const count = roundTrip < LANES_FROM ? 0 : Math.min(LANES_MAX, Math.ceil(roundTrip / LANE_SPACING));
-    if (count > this.wanted) {
+    if (count > (this.wanted ?? -1)) {
       this.wanted = count;
       this.onChange();
     }
-    while (this.lanes.size < this.wanted && performance.now() >= this.restsUntil) {
+    while (this.lanes.size < (this.wanted ?? 0) && performance.now() >= this.restsUntil) {
       this.open();
     }
   }
@@ -68,6 +80,7 @@ export class Lanes {
 
   private open(): void {
     const lane = this.next++;
+    this.firstAt ??= performance.now();
     const failed = () => {
       if (this.lanes.delete(lane)) {
         peer.close();
@@ -109,6 +122,8 @@ export class HostFilm {
       lanes: () => readonly RTCDataChannel[];
       /** Whether they're needed, because asking for anything takes long. */
       isFar: () => boolean;
+      /** Whether they're being set up. */
+      areOpening: () => boolean;
     },
   ) {}
 
@@ -235,7 +250,7 @@ export class HostFilm {
 
   /** The ones that can be asked for more, best first. */
   private get free(): Lane[] {
-    const limit = this.options.isFar() ? LANE_OPEN : PIECES_OPEN;
+    const limit = this.options.areOpening() ? 1 : this.options.isFar() ? LANE_OPEN : PIECES_OPEN;
     return this.usable.filter(({ open }) => open < limit).sort(byWait);
   }
 

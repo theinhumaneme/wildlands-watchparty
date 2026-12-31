@@ -1,4 +1,4 @@
-import { CHAT_KEPT, CHAT_MAX, HEIRS_MAX, NAME_MAX, PRINTS_BATCH, ROOM_SIZE } from "./constants";
+import { CHAT_KEPT, CHAT_MAX, HEIRS_MAX, NAME_MAX, OPENING_RANGES, PRINTS_BATCH, ROOM_SIZE } from "./constants";
 import { isPeerSignal, type PeerSignal } from "./entry";
 import { isChain, type Mandate } from "./signaling";
 import { isSubtitleLines, isTracks, type SubtitleLine, type Tracks } from "./tracks";
@@ -8,6 +8,8 @@ export interface Film {
   filmId: string;
   name: string;
   size: number;
+  /** The bytes needed to open it, from and up to, so that guests can get them all at once. */
+  opening?: [number, number][] | undefined;
 }
 
 /** Where the room is in the film. The host's browser is the only one that changes it. */
@@ -136,7 +138,14 @@ export interface Approved {
 const id = string(64, 1);
 const isStatus: Check<MemberStatus> = literal("checking", "stuck", "loading", "ready", "away", "blocked");
 const isName = string(NAME_MAX, 1);
-const isFilm: Check<Film> = object({ filmId: id, name: string(500), size: integer });
+const isRange: Check<[number, number]> = (value): value is [number, number] =>
+  array(integer, 2)(value) && value.length === 2 && value[0]! < value[1]!;
+const isFilm: Check<Film> = object({
+  filmId: id,
+  name: string(500),
+  size: integer,
+  opening: optional(array(isRange, OPENING_RANGES)),
+});
 const isMembers: Check<Person[]> = array(object({ id, name: isName, status: isStatus }), ROOM_SIZE);
 const isState: Check<RoomState> = object({
   rev: integer,

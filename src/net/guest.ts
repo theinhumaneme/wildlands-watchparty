@@ -2,6 +2,7 @@ import { CustomSource } from "mediabunny";
 import { hashToken, toBase64Url } from "../../shared/bytes";
 import {
   BUFFER_AHEAD_SECONDS,
+  PLAYABLE_AHEAD,
   SAVE_INTERVAL,
   STATS_INTERVAL,
   STUCK_AFTER,
@@ -41,6 +42,10 @@ import { readLink, Speed, videoStats } from "./stats";
 import { errorText, type EnterRoom, type GuestSession, type OnStatus } from "./status";
 
 const PINGS_ON_JOIN = 5;
+/** A first idea of the distance to the host is off by less than this, in milliseconds there and back. */
+const FAR_FOR_SURE = 150;
+/** How long to go on getting the start of a film once it's open, in milliseconds. */
+const OPENING_KEPT = 5000;
 const PING_INTERVAL = 10_000;
 const REPEAT_REQUEST_INTERVAL = 15_000;
 /** How long to let the host replace a lost connection by itself before asking to come back, in milliseconds. */
@@ -371,6 +376,7 @@ export async function joinRoom(
       sources: () => links?.sources ?? [],
       lanes: () => connection?.lanes.channels ?? [],
       isFar: () => connection?.lanes.areNeeded ?? false,
+      areOpening: () => connection?.lanes.areOpening ?? false,
       isHelping: () => links?.isHelping ?? false,
       askPrints: (batch) => send({ t: "prints", film: filmId, batch }),
       onBad: (id) => send({ t: "apart", id, isBad: true }),
@@ -380,7 +386,9 @@ export async function joinRoom(
     const player = new FilmPlayer({
       source: new CustomSource({
         getSize: () => reader.size,
-        read: (start, end) => reader.read(start, end),
+        read: (start, end) => {
+          return reader.read(start, end);
+        },
         prefetchProfile: "none", // `FilmPieces` reads ahead, and not as far, which leaves more upload for others
         handleUnhandledError: (error) => {
           // A canceled read has already been dealt with by whoever canceled it
@@ -405,7 +413,8 @@ export async function joinRoom(
     onStatus({ message: "Loading the film.", error: false });
     const stopWatching = watchOpening(next);
     const opened = new AbortController();
-    reader.prepare(opened.signal);
+    // Without the film's index there's no telling where other times are in it
+    reader.prepare(film.opening, !state || state.position < PLAYABLE_AHEAD, opened.signal);
     try {
       await player.check(wantedAudio());
       await testVideo(player.videoKind);
@@ -425,7 +434,7 @@ export async function joinRoom(
       return;
     } finally {
       stopWatching();
-      opened.abort();
+      setTimeout(() => opened.abort(), OPENING_KEPT); // What isn't here yet is still wanted, by whoever plays it
     }
     if (showing === next) {
       next.isStarted = true;
@@ -472,6 +481,12 @@ export async function joinRoom(
             ping();
           }
           send({ t: "heir", hash: heir });
+          // Some browsers have an idea of the distance already. It can be too high, so only a long one counts.
+          void readLink(peer.pc).then(({ roundTrip }) => {
+            if (roundTrip && roundTrip > FAR_FOR_SURE) {
+              current.lanes.fit(roundTrip);
+            }
+          });
         });
       } else if (channel.label === "film") {
         whenOpen(channel, current.filmChannel.resolve);

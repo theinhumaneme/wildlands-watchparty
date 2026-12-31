@@ -1,11 +1,15 @@
-import { ROOM_SIZE } from "../../shared/constants";
+import { CustomSource } from "mediabunny";
+import { OPENING_LIMIT, OPENING_RANGES, ROOM_SIZE } from "../../shared/constants";
+import type { Film } from "../../shared/control";
 import type { SubtitleTrack } from "../../shared/tracks";
 import { trackLabel } from "./labels";
 import { MatroskaSubtitles, type MatroskaTrack } from "./matroska";
-import type { FilmPlayer } from "./player";
+import { FilmPlayer } from "./player";
 
 /** Upload to count on, in bits per second: 50 Mbps with 20% to spare. */
 const UPLOAD = 40_000_000;
+/** Bytes between two reads that aren't worth a separate request. */
+const OPENING_GAP = 16 * 1024;
 
 export interface FilmReport {
   /** For example "HEVC, 10-bit, 1920 × 960". */
@@ -16,6 +20,38 @@ export interface FilmReport {
   subtitles: SubtitleTrack[];
   /** How many friends this film suits on an ordinary fast connection. */
   friends: number;
+}
+
+/** Which bytes a player reads before it can play this film, or undefined when that's too much to get at once. */
+export async function findOpening(file: File, video: HTMLVideoElement): Promise<Film["opening"]> {
+  const reads: [number, number][] = [];
+  const source = new CustomSource({
+    getSize: () => file.size,
+    read: (start, end) => {
+      reads.push([start, end]);
+      return file.slice(start, end).stream();
+    },
+    prefetchProfile: "none",
+  });
+  const player = new FilmPlayer({ source, video, onError: () => undefined });
+  try {
+    await player.check();
+  } catch {
+    return undefined; // Guests find out by themselves
+  } finally {
+    player.dispose();
+  }
+  const ranges: [number, number][] = [];
+  for (const [start, end] of reads.sort(([a], [b]) => a - b)) {
+    const last = ranges.at(-1);
+    if (last && start <= last[1] + OPENING_GAP) {
+      last[1] = Math.max(last[1], end);
+    } else {
+      ranges.push([start, end]);
+    }
+  }
+  const total = ranges.reduce((sum, [start, end]) => sum + end - start, 0);
+  return ranges.length <= OPENING_RANGES && total <= OPENING_LIMIT ? ranges : undefined;
 }
 
 /** What's in a film that `player` has already checked. */

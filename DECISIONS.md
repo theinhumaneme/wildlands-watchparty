@@ -186,10 +186,12 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
 
 ## Known browser limits
 
-- **Firefox can't seek in most HEVC films.** After a seek it accepts only IDR key frames, and x265 makes CRA ones by
-  default. The film plays from the start, and a seek outside what's loaded shows a message to use Chrome or Safari.
-  Relabeling the frames was tried and doesn't work. The codec test
-  doesn't notice this.
+- **Firefox starts only from HEVC key frames of the IDR kind**, and x265 makes others by default. Most films have a single
+  IDR, at the beginning. So a skip failed, and so did a film that was simply left playing: about 30 seconds in, removing
+  what had been watched made Firefox drop everything. Now every key frame gets an empty part of the IDR type that belongs to
+  layer 63. Firefox takes that for an IDR, and decoders have to ignore it. A skip always starts loading again, because
+  Firefox fails on the frames after a key frame that depend on earlier ones. Tried on macOS, not on Windows or Linux.
+- **An error while playing starts the film again where it was**, up to three times within a minute, instead of ending it.
 
 ## Speed
 
@@ -226,6 +228,21 @@ the way, the longer it takes to recover. At 1% loss, one connection carried 0.2â
 | 2% lost | never | 12 s | 4.1 Mbps |
 
 At 1% loss a film also played for 20 seconds without stopping for one guest, and for five who were all that far apart.
+**Checking the film took up to 20â€“30 seconds that far away.** What's sent through the usual connection waits in line, so
+setting up the extra ones waited for film and for all of the film's subtitles. Now:
+
+- The host tells everyone which bytes are needed to open the film, usually its beginning and its index. They're fetched
+  at once, together with the first pieces, instead of one after the other in pieces of 256 KB.
+- The usual connection carries next to no film while the extra ones are being set up.
+- Subtitles are sent once someone's film is open, from the current scene on, and never more than 16 KB in line.
+
+| There and back, packets lost | Checking before | Checking now | Ready to play after joining |
+|---|---|---|---|
+| 10 ms, none | 0.3 s | 0.15 s | 0.8 s |
+| 100 ms, 0.1% | 3.9 s | 1 s | 2.2 s |
+| 250 ms, 0.5% | 21 s | 2.6 s | 6.7 s |
+| 250 ms, 2% | not measured | 3.1 s | 10.4 s |
+
 All of this is simulated. It hasn't been tried between real continents yet.
 
 ## Reused code

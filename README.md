@@ -241,8 +241,8 @@ has let them in. The relay passes on encrypted data that it can't read.
 - **A host whose computer loses power or its connection is noticed later**, after about a minute and a half, because it
   doesn't hang up.
 - **HEVC depends on the browser and device.** Chrome is the safest choice. On Windows it may also need Microsoft's HEVC
-  Video Extensions. The app tests this before the film starts, and the host sees who can't watch. Firefox can play most
-  HEVC films only from the beginning, without moving through them.
+  Video Extensions. The app tests this before the film starts, and the host sees who can't watch. Firefox plays HEVC too,
+  which has only been tried on a Mac.
 - **Subtitles that are pictures (PGS, VobSub) can't be shown**, and neither can text subtitles inside an MP4. Add an SRT,
   WebVTT or ASS file instead. It's shown as plain text.
 - **Cloudflare can see** IP addresses, when people connect, and how much data goes through the relay.

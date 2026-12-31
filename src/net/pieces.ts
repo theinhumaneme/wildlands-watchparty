@@ -1,4 +1,5 @@
 import {
+  OPENING_LIMIT,
   PIECE,
   PIECE_LIMIT,
   PIECE_REST,
@@ -11,6 +12,7 @@ import {
   PRINTS_BATCH,
 } from "../../shared/constants";
 import { sha256, toBase64Url, type Bytes } from "../../shared/bytes";
+import type { Film } from "../../shared/control";
 import { collect, FilmReader, type Servable } from "./film";
 import { HostFilm } from "./lanes";
 
@@ -29,6 +31,8 @@ export interface PiecesOptions {
   lanes: () => readonly RTCDataChannel[];
   /** Whether the host is so far away that asking for anything takes long. */
   isFar: () => boolean;
+  /** Whether extra connections are being set up. */
+  areOpening: () => boolean;
   /** Whether others get the film from here, so that it's worth keeping. */
   isHelping: () => boolean;
   /** Asks the host for the fingerprints of a batch of pieces. The answer goes to `addPrints`. */
@@ -77,8 +81,8 @@ export class FilmPieces implements Servable {
   private readonly streams = new Map<ReadableStreamDefaultController<Uint8Array>, AbortController>();
   private readonly waiting: (() => void)[] = [];
   private count = 0;
-  /** Until when to get the end of the film, if it turns out that the host is far away. */
-  private preparing: AbortSignal | undefined;
+  /** What `prepare` has asked for. */
+  private opening: { start: number; end: number; bytes: Promise<Bytes> }[] = [];
   /** From whom the last piece came, or null for the host. */
   lastFrom: string | null = null;
 
@@ -117,21 +121,21 @@ export class FilmPieces implements Servable {
   /** Call when `lanes` has changed. */
   lanesChanged(): void {
     this.host.changed();
-    this.prepareIfFar();
   }
 
-  /** Gets the end of the film as well while it's opened, where its index often is, if asking for it later takes long. */
-  prepare(signal: AbortSignal): void {
-    this.preparing = signal;
-    this.prepareIfFar();
-  }
-
-  private prepareIfFar(): void {
-    const signal = this.preparing;
-    if (signal && !signal.aborted && this.options.isFar()) {
-      this.preparing = undefined;
-      const last = Math.floor((this.size - 1) / PIECE);
-      [0, last, last - 1].filter((i) => i >= 0).forEach((i) => this.get(i, signal).catch(() => undefined));
+  /**
+   * Gets what's needed for opening the film all at once, because far from the host each question takes long. Also the
+   * first pieces, if it's going to be played from the start.
+   */
+  prepare(opening: Film["opening"], isFromStart: boolean, signal: AbortSignal): void {
+    const total = opening?.reduce((sum, [start, end]) => sum + end - start, 0) ?? 0;
+    if (opening && total <= OPENING_LIMIT && opening.every(([, end]) => end <= this.size)) {
+      this.opening = opening.map(([start, end]) => ({ start, end, bytes: this.host.fetch(start, end, signal) }));
+      this.opening.forEach(({ bytes }) => bytes.catch(() => undefined)); // Then it's read as usual
+    }
+    const ahead = this.options.isFar() ? PIECES_AHEAD_FAR : PIECES_AHEAD;
+    for (let i = 0; isFromStart && i < ahead && i * PIECE < this.size; i++) {
+      this.get(i, signal).catch(() => undefined);
     }
   }
 
@@ -150,6 +154,16 @@ export class FilmPieces implements Servable {
         this.streams.set(own, abort);
       },
       pull: async () => {
+        const prepared = this.opening.find((range) => range.start <= start && end <= range.end);
+        const bytes = await prepared?.bytes.catch(() => undefined);
+        if (abort.signal.aborted) {
+          return;
+        }
+        if (prepared && bytes) {
+          this.streams.delete(controller);
+          controller.enqueue(bytes.slice(start - prepared.start, end - prepared.start));
+          return controller.close();
+        }
         const index = Math.floor(position / PIECE);
         const needed = this.get(index, abort.signal); // Asked for first
         // Reading ahead is for playing. A look at the film's index or its first bytes shouldn't have to wait for more.

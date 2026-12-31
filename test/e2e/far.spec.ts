@@ -23,7 +23,7 @@ for (const names of [["Ana"], ["Ana", "Ben", "Cem", "Dee", "Eli"]]) {
       const startedAt = Date.now();
       await Promise.all(guests.map((guest) => expectInRoom(guest)));
       for (const name of names) {
-        await expect(person(host, name)).not.toContainText(/checking|loading/, { timeout: 40_000 });
+        await expect(person(host, name)).not.toContainText(/checking|loading/, { timeout: 25_000 });
       }
       console.log(
         `${names.length} far away were ready ${((Date.now() - startedAt) / 1000).toFixed(1)} s after joining`,

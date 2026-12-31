@@ -163,6 +163,7 @@ describe("the film in pieces", () => {
       sources: () => sources,
       lanes: () => [],
       isFar: () => false,
+      areOpening: () => false,
       isHelping: () => isHelping,
       askPrints: async (batch) => {
         const prints: string[] = [];
@@ -264,6 +265,7 @@ describe("the film in pieces", () => {
         size: film.byteLength,
         lanes: () => [...open].map(({ channel }) => channel),
         isFar: () => isFar,
+        areOpening: () => false,
       });
       host.changed();
       const close = (i: number) => {

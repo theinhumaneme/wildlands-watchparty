@@ -17,8 +17,10 @@ export class SubtitleLines {
     return [...(this.byTrack.get(track)?.values() ?? [])];
   }
 
-  all(): SubtitleLine[] {
-    return [...this.byTrack.keys()].flatMap((track) => this.of(track));
+  /** All of them, beginning with those that are shown from this time on. */
+  from(time: number): SubtitleLine[] {
+    const all = [...this.byTrack.keys()].flatMap((track) => this.of(track)).sort((a, b) => a.start - b.start);
+    return [...all.filter(({ end }) => end >= time), ...all.filter(({ end }) => end < time)];
   }
 
   /** What to show at this time, in the order it appears. */
