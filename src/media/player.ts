@@ -32,6 +32,10 @@ import { loadAudioDecoder } from "./decoders";
 const GAP_TOLERANCE = 0.1;
 /** A seek this far past the last packet read, in seconds, waits for it instead of restarting. */
 const CATCH_UP = 2;
+/** How often to check for room in the buffer, in milliseconds. */
+const WAIT_STEP = 250;
+/** With a full read-ahead and still nothing loaded after this long, in milliseconds, the browser can't use the film. */
+const UNUSABLE_AFTER = 3000;
 const CONVERTED_AUDIO = { numberOfChannels: 2, sampleRate: 48_000 };
 const CONVERTED_CODECS = [
   { codec: "aac", mime: "mp4a.40.2" },
@@ -308,13 +312,13 @@ export class FilmPlayer {
         }
         // The browser allows less than we asked for. Free what's been watched and wait for more to be.
         await this.removeBehind(1);
-        await sleep(250);
+        await sleep(WAIT_STEP);
       }
     }
   }
 
   private async waitForRoom(current: () => boolean): Promise<void> {
-    while (current()) {
+    for (let waits = 0; current(); waits++) {
       const now = this.video.currentTime;
       while (this.ahead[0] && this.ahead[0].timestamp < now) {
         this.bytesAhead -= this.ahead.shift()!.bytes;
@@ -323,7 +327,11 @@ export class FilmPlayer {
       if (this.runEnd - now < BUFFER_AHEAD_SECONDS && this.bytesAhead < BUFFER_AHEAD_BYTES) {
         return;
       }
-      await sleep(250);
+      // Some browsers silently drop film they can't start from, such as Firefox with HEVC that has few full key frames
+      if (waits * WAIT_STEP >= UNUSABLE_AFTER && this.sourceBuffer.buffered.length === 0) {
+        throw new Error("This browser can't start this film from here. Open the link in Chrome or Safari instead.");
+      }
+      await sleep(WAIT_STEP);
     }
   }
 

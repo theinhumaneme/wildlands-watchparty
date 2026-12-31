@@ -1,0 +1,50 @@
+# Decisions
+
+Departures from `SPEC.md`, answers to its **[verify]** items, and choices worth knowing about. Tested on macOS 15 (M4 Pro)
+with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come with Playwright 1.66.0.
+
+## [verify] items
+
+| Item | Answer |
+|---|---|
+| Audio decoder workers run under the security policy (section 4) | **Yes.** AC-3, DTS and TrueHD all decode with the exact policy from the spec, in all three browsers. It's sent by `public/_headers`. |
+| Mediabunny copies the video after a seek (section 8) | **Yes.** `Conversion` copied H.264 when trimmed between key frames. We don't use `Conversion` though, see below. |
+| Audio stays in sync after a seek (section 8) | **Yes.** Within 70 ms in every run, usually within 30 ms, over ten random seeks each in six films in Chrome. In Firefox the sync was measured after two seeks in each film. WebKit doesn't let a page measure this sound, so there only the picture was checked. |
+
+## Player
+
+- **Built from packets, not `Conversion`.** After a trim, `Conversion` starts its output at a negative time (−4.9 s in our
+  test) and relies on an MP4 edit list to correct it. Passing packets through with the film's own timestamps avoids
+  depending on how each browser treats edit lists. It also means no code path exists that could re-encode the video. A test
+  compares every frame that reaches the guest's player with the original file, byte for byte.
+- **Key frame flags in the file are trusted.** Mediabunny can check them, but in Chrome its check rejects the key frames
+  of "open GOP" H.264, which is common on Blu-ray. Chrome plays from them correctly, and without them every seek would go
+  back to the start of the film.
+- **A fragment is one key frame interval.** Mediabunny only ends a fragment at a key frame, so after a seek the whole
+  interval must arrive before playback resumes. With key frames 10 seconds apart at 20 Mbps, that's 25 MB.
+- **A seek cancels reads** by failing the open ones, since Mediabunny has no way to cancel a read itself.
+
+## Known browser limits
+
+- **Firefox can't seek in most HEVC films.** After a seek it accepts only IDR key frames, and x265 makes CRA ones by
+  default. The film plays from the start, and a seek outside what's loaded shows a message to use Chrome or Safari.
+  Relabeling the frames was tried and doesn't work. The codec test planned for section 8 won't notice this by itself.
+
+## Reused code
+
+`src/net/peer.ts`, `src/net/film.ts` and `src/media/player.ts` are adapted from
+[howardchung/watchparty](https://github.com/howardchung/watchparty) at `24f23f1` (MIT, license in `licenses/`).
+
+## Tests
+
+- **Chrome for Testing instead of installed Chrome.** Chrome isn't installed on the build machine. Chrome for Testing has
+  H.264, AAC and HEVC, unlike older bundled Chromium. `CHANNEL=chrome npm run test:e2e` uses an installed Chrome.
+- **Guests are only tested in Chrome.** The build machine's VPN stops two pages on it from connecting to each other.
+  Chrome gets around that when granted microphone permission, because it then offers every network interface. The
+  microphone is never opened, and the test browser has a fake one. Firefox and WebKit have no such way around, so there
+  only the player is tested, on the host's side.
+
+## Dependencies
+
+- `npm audit` reports `ws` inside `wrangler`, a development tool. Nothing that's deployed uses it.
+- `TypeScript` 7.0.2, `Vite` 8.4.4, `React` 19.2.9 and the rest were all at least 14 days old on 2026-12-31.

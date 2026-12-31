@@ -59,6 +59,10 @@ export async function seekTo(page: Page, seconds: number): Promise<void> {
   await slider.blur();
 }
 
+type Flash = Awaited<ReturnType<typeof measureSync>>[number];
+/** One frame of the fixtures, in seconds. */
+const FRAME = 1 / 24;
+
 /**
  * Watches the fixtures' once-a-second flash and beep. Returns, per second seen, how far the beep was from the flash
  * and whether the second number drawn in the picture matches the video's clock.
@@ -117,11 +121,22 @@ export function measureSync(page: Page, seconds: number) {
 }
 
 /** Checks what `measureSync` saw: the right picture for the time, and sound within 100 ms of it. */
-export function expectInSync(flashes: Awaited<ReturnType<typeof measureSync>>): void {
+export function expectInSync(flashes: Flash[]): void {
+  expectRightPicture(flashes);
   const heard = flashes.filter(({ beepOffset }) => beepOffset !== null && Math.abs(beepOffset) < 500);
   expect(heard.length, `flashes with a beep: ${JSON.stringify(flashes)}`).toBeGreaterThan(0);
-  for (const { label, mediaTime, beepOffset } of heard) {
-    expect(Math.abs(mediaTime - label)).toBeLessThan(1.5 / 24); // A slow browser may miss the first white frame
+  for (const { beepOffset } of heard) {
     expect(Math.abs(beepOffset!)).toBeLessThan(100);
   }
+}
+
+/**
+ * Checks that each flash was at the second drawn in it. A busy browser can miss a flash's first frame or two, which
+ * looks like being late, so every flash must be close but only the best has to be exact.
+ */
+export function expectRightPicture(flashes: Flash[]): void {
+  const late = flashes.map(({ mediaTime, label }) => mediaTime - label);
+  expect(Math.min(...late)).toBeGreaterThan(-FRAME / 2);
+  expect(Math.min(...late)).toBeLessThan(FRAME / 2);
+  expect(Math.max(...late)).toBeLessThan(0.1);
 }

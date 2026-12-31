@@ -1,8 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectInSync, expectPlaying, films, measureSync, openFilm, openPage, seekTo } from "./room";
+import { expectInSync, expectPlaying, expectRightPicture, films, measureSync, openFilm, openPage, seekTo } from "./room";
 
 for (const { file } of [...films, { file: "h264-opengop.mkv" }]) {
   test(`${file} plays and seeks for the host alone`, async ({ browser, browserName }) => {
+    test.skip(browserName === "firefox" && file.startsWith("hevc"), "Firefox can't seek in it, see the test below");
     const page = await openPage(browser, "host");
     await openFilm(page, file);
     await page.getByRole("button", { name: "Play" }).click();
@@ -26,15 +27,21 @@ for (const { file } of [...films, { file: "h264-opengop.mkv" }]) {
   });
 }
 
+test("a film the browser can't start from says so", async ({ browser, browserName }) => {
+  test.skip(browserName !== "firefox", "Only Firefox refuses HEVC key frames that aren't IDR");
+  const page = await openPage(browser, "host");
+  await openFilm(page, "hevc10-aac.mkv");
+  await page.getByRole("button", { name: "Play" }).click();
+  await expectPlaying(page);
+  await seekTo(page, 80);
+  await expect(page.getByRole("status")).toContainText("can't start this film from here", { timeout: 10_000 });
+});
+
 /** WebKit gives Web Audio only silence for this kind of video, so sound can't be checked beyond there being a track. */
 async function expectPictureAndAudioTrack(page: Page): Promise<void> {
   const tracks = await page
     .locator("video")
     .evaluate((video) => (video as HTMLVideoElement & { audioTracks: ArrayLike<unknown> }).audioTracks.length);
   expect(tracks).toBe(1);
-  const flashes = await measureSync(page, 3);
-  expect(flashes.length).toBeGreaterThan(0);
-  for (const { label, mediaTime } of flashes) {
-    expect(Math.abs(mediaTime - label)).toBeLessThan(1.5 / 24);
-  }
+  expectRightPicture(await measureSync(page, 3));
 }
