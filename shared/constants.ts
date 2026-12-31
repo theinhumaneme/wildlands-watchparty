@@ -23,6 +23,9 @@ export const WAITING_AHEAD_SECONDS = 12;
 /** Film kept behind the playhead, in seconds. */
 export const BUFFER_BEHIND = 30;
 
+/** How long opening a film may go without any progress before it says so, in milliseconds. */
+export const STUCK_AFTER = 15_000;
+
 /** Largest range one film request may ask for. */
 export const FILM_MAX_REQUEST = 8 * 1024 * 1024;
 /** Film requests a guest may have open at once. */
@@ -101,6 +104,11 @@ export const SAVED_ROOM_LIFETIME = 24 * 60 * 60 * 1000;
 /** Room server limits. */
 /** Twice a full room, because people coming back can be there twice for a moment, and as many who are waiting. */
 export const SERVER_MAX_SOCKETS = 40;
+/** How long a connection may take to say who it is, in milliseconds, and how many more of those there can be at once. */
+export const HELLO_LIMIT = 10_000;
+export const SERVER_SPARE_SOCKETS = 10;
+/** How long the host waits for the server to end the room, in milliseconds. */
+export const END_LIMIT = 5000;
 export const SERVER_MAX_MESSAGE = 64 * 1024;
 export const SERVER_MAX_PER_SECOND = 50;
 /** How long the server remembers an empty room, in milliseconds. */

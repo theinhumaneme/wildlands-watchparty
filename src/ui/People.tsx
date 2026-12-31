@@ -29,6 +29,7 @@ export function colorOf(name: string, members: Status["members"] = []): string {
 
 const STATUS_TEXT = {
   checking: "checking the film",
+  stuck: "can't get the film to open",
   loading: "loading",
   away: "away",
   blocked: "can't play this film",

@@ -2,10 +2,12 @@ import { DurableObject } from "cloudflare:workers";
 import { hashToken, utf8 } from "../shared/bytes";
 import {
   HEIRS_MAX,
+  HELLO_LIMIT,
   ROOM_LIFETIME,
   SERVER_MAX_MESSAGE,
   SERVER_MAX_PER_SECOND,
   SERVER_MAX_SOCKETS,
+  SERVER_SPARE_SOCKETS,
   SILENT_AFTER,
   TAKEOVER_AFTER,
 } from "../shared/constants";
@@ -39,7 +41,7 @@ const isToServer: Check<ToServer> = either(
 ) as Check<ToServer>;
 
 const STUN_ONLY: IceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
-const TURN_LIFETIME_SECONDS = 12 * 60 * 60;
+const TURN_LIFETIME_SECONDS = 6 * 60 * 60;
 /** How long the same credentials are given out, and how long asking for them may take, in milliseconds. */
 const TURN_REUSED_FOR = 60 * 60 * 1000;
 const TURN_LIMIT = 5000;
@@ -62,8 +64,14 @@ export class Room extends DurableObject<Env> {
 
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
-    const isFull = this.ctx.getWebSockets().length >= SERVER_MAX_SOCKETS;
-    this.ctx.acceptWebSocket(server);
+    const sockets = this.ctx.getWebSockets();
+    // Those who never say who they are mustn't keep others out
+    const strangers = sockets.filter(
+      (socket) => !peerIdOf(socket) && Date.now() - Number(this.ctx.getTags(socket)[0]) > HELLO_LIMIT,
+    );
+    strangers.forEach((socket) => socket.close(1008, "Silent"));
+    const isFull = sockets.length - strangers.length >= SERVER_MAX_SOCKETS + SERVER_SPARE_SOCKETS;
+    this.ctx.acceptWebSocket(server, [String(Date.now())]);
     if (isFull) {
       refuse(server, "busy");
     }
@@ -103,7 +111,11 @@ export class Room extends DurableObject<Env> {
       case "transfer":
         return peerId === HOST_ID ? this.transfer(socket, message.to, message.hash) : undefined;
       case "end":
-        return peerId === HOST_ID ? this.ctx.storage.deleteAll() : undefined;
+        if (peerId === HOST_ID) {
+          await this.ctx.storage.deleteAll();
+          send(socket, { t: "ended" });
+        }
+        return;
       case "claim":
         return peerId && peerId !== HOST_ID ? this.claim(socket, message.token) : undefined;
     }
@@ -160,15 +172,16 @@ export class Room extends DurableObject<Env> {
     this.sendToGuests({ t: "host-online" });
   }
 
-  /** Puts someone else in charge. The one before them may take over again if they don't show up. */
-  private async crown(hash: string): Promise<void> {
+  /**
+   * Puts someone else in charge, and returns who may take over from them. That includes the one before them, in case
+   * they don't show up.
+   */
+  private async crown(hash: string): Promise<string[]> {
     const before = await this.ctx.storage.get<string>("hostTokenHash");
     const heirs = (await this.ctx.storage.get<string[]>("heirs")) ?? [];
-    await this.ctx.storage.put({
-      hostTokenHash: hash,
-      heirs: [...heirs.filter((heir) => heir !== hash), ...(before ? [before] : [])].slice(-HEIRS_MAX),
-      hostGoneAt: Date.now(),
-    });
+    const next = [...heirs.filter((heir) => heir !== hash), ...(before ? [before] : [])].slice(-HEIRS_MAX);
+    await this.ctx.storage.put({ hostTokenHash: hash, heirs: next, hostGoneAt: Date.now() });
+    return next;
   }
 
   private async transfer(socket: WebSocket, to: string, hash: string): Promise<void> {
@@ -176,29 +189,29 @@ export class Room extends DurableObject<Env> {
     if (!heirs.includes(hash) || this.socketsOf(to).length === 0) {
       return;
     }
-    await this.crown(hash);
+    const next = await this.crown(hash);
     socket.serializeAttachment(null); // Not the host any more, even before it hangs up
     send(socket, { t: "transferred" });
-    this.sendTo(to, { t: "claimed" });
+    this.sendTo(to, { t: "claimed", heirs: next });
   }
 
   /** Lets one of the heirs take over, but only once the host has been gone for a while. */
   private async claim(socket: WebSocket, token: string): Promise<void> {
     const hash = await hashToken(token);
     const { storage } = this.ctx;
-    if ((await storage.get("hostTokenHash")) === hash) {
-      return send(socket, { t: "claimed" }); // They already are, but their page closed before it could note it
-    }
     const heirs = (await storage.get<string[]>("heirs")) ?? [];
+    if ((await storage.get("hostTokenHash")) === hash) {
+      return send(socket, { t: "claimed", heirs }); // They already are, but their page closed before it could note it
+    }
     if (!heirs.includes(hash) || !(await this.isHostGone())) {
       return;
     }
-    await this.crown(hash);
+    const next = await this.crown(hash);
     for (const old of this.socketsOf(HOST_ID)) {
       old.serializeAttachment(null);
       old.close(1000, "Silent");
     }
-    send(socket, { t: "claimed" });
+    send(socket, { t: "claimed", heirs: next });
   }
 
   /** A computer that loses its connection or power doesn't hang up, so a host who has gone silent counts as gone too. */
@@ -222,6 +235,9 @@ export class Room extends DurableObject<Env> {
     if (!(await this.ctx.storage.get("hostTokenHash"))) {
       return refuse(socket, "not-found");
     }
+    if (this.guests().length >= SERVER_MAX_SOCKETS - 1) {
+      return refuse(socket, "busy"); // One is always left for the host
+    }
     const peerId = crypto.randomUUID();
     socket.serializeAttachment(peerId);
     send(socket, { t: "ready", peerId, hostOnline: this.socketsOf(HOST_ID).length > 0 });
@@ -230,6 +246,10 @@ export class Room extends DurableObject<Env> {
   private async iceServers(): Promise<IceServer[]> {
     const { TURN_KEY_ID, TURN_API_TOKEN } = this.env;
     if (!TURN_KEY_ID || !TURN_API_TOKEN) {
+      return STUN_ONLY;
+    }
+    // Relays cost money, so not for someone who only opens rooms
+    if (this.guests().length === 0) {
       return STUN_ONLY;
     }
     if (this.relays && Date.now() - this.relays.at < TURN_REUSED_FOR) {
@@ -274,12 +294,11 @@ export class Room extends DurableObject<Env> {
   }
 
   private sendToGuests(message: FromServer): void {
-    for (const socket of this.ctx.getWebSockets()) {
-      const peerId = peerIdOf(socket);
-      if (peerId && peerId !== HOST_ID) {
-        send(socket, message);
-      }
-    }
+    this.guests().forEach((socket) => send(socket, message));
+  }
+
+  private guests(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((socket) => ![null, HOST_ID].includes(peerIdOf(socket)));
   }
 }
 

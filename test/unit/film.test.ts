@@ -70,6 +70,19 @@ describe("film channel", () => {
     expect(host.sent.length).toBeLessThan(40); // One request alone would be 140 messages
   });
 
+  it("lets go of a canceled request, also when its number is used again", async () => {
+    const { host, guest } = connect(new Blob([content]));
+    const ask = (message: object) => guest.send(JSON.stringify(message));
+    ask({ r: 1, film: "film", start: 0, end: 5_000_000 });
+    ask({ r: 2, film: "film", start: 0, end: 5_000_000 });
+    ask({ cancel: 2 });
+    ask({ r: 2, film: "film", start: 7, end: 9 });
+    ask({ cancel: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const second = host.sent.filter((data) => new DataView((data as Uint8Array).buffer).getUint32(0) === 2);
+    expect(second.map((data) => [...(data as Uint8Array).slice(8)])).toEqual([[...content.subarray(7, 9)]]);
+  });
+
   it("drops every open read on cancelAll and can still read afterwards", async () => {
     const { reader } = connect(new Blob([content]));
     const useless = bytesOf(reader.read(0, content.length));

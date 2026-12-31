@@ -1,4 +1,4 @@
-import { ALIVE_INTERVAL, SERVER_MAX_PER_SECOND } from "../../shared/constants";
+import { ALIVE_INTERVAL, END_LIMIT, SERVER_MAX_PER_SECOND } from "../../shared/constants";
 import {
   ALIVE,
   ALIVE_ANSWER,
@@ -18,8 +18,8 @@ export interface SignalingEvents {
   onSealed: (from: string, message: Opened) => void;
   onHostOnline?: () => void;
   onHostOffline?: () => void;
-  /** This guest is the host now. */
-  onClaimed?: () => void;
+  /** This guest is the host now, and only people with these token hashes may still take over. */
+  onClaimed?: (heirs: string[]) => void;
   /** This host has handed the room over. */
   onTransferred?: () => void;
   onPeerGone?: (peerId: string) => void;
@@ -36,6 +36,7 @@ export class Signaling {
   private sentAt: number[] = [];
   private heirs?: string[];
   private readonly timer = setInterval(() => this.sayAlive(), ALIVE_INTERVAL);
+  private onEnded?: () => void;
   private iceRequests: ((servers: IceServer[]) => void)[] = [];
   /** Sealing and opening take time, so these keep messages in order. */
   private outgoing: Promise<void> = Promise.resolve();
@@ -89,9 +90,13 @@ export class Signaling {
     this.send({ t: "claim", token });
   }
 
-  /** Has the server forget the room. */
-  end(): void {
-    this.send({ t: "end" });
+  /** Has the server forget the room. False if it couldn't be reached. */
+  end(): Promise<boolean> {
+    return new Promise((resolve) => {
+      this.onEnded = () => resolve(true);
+      setTimeout(() => resolve(false), this.self ? END_LIMIT : 0);
+      this.send({ t: "end" });
+    });
   }
 
   /** Resolves once everything sent so far has been handed to the browser. */
@@ -157,7 +162,9 @@ export class Signaling {
       case "host-offline":
         return this.events.onHostOffline?.();
       case "claimed":
-        return this.events.onClaimed?.();
+        return this.events.onClaimed?.(message.heirs);
+      case "ended":
+        return this.onEnded?.();
       case "transferred":
         return this.events.onTransferred?.();
       case "peer-gone":

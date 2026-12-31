@@ -149,6 +149,17 @@ describe("subtitles inside MKV", () => {
     ]);
   });
 
+  it("are left out if they unpack to far more than any subtitle", async () => {
+    const huge = deflateSync(Buffer.alloc(12 * 1024 * 1024, "a"));
+    const { lines } = await readAll(
+      film(
+        [track(1, "S_TEXT/UTF8", compression())],
+        element(CLUSTER, element([0xe7], 10), group(1, 5, 500, huge), group(1, 600, 500, deflateSync("After"))),
+      ),
+    );
+    expect(lines.map(({ text }) => text).filter(Boolean)).toEqual(["After"]);
+  });
+
   it("can be in clusters of unknown size, and in simple blocks", async () => {
     const cluster = (time: number, ...parts: Uint8Array[]) =>
       bytes(...CLUSTER, UNKNOWN_SIZE, element([0xe7], time >> 8, time & 255), ...parts);

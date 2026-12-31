@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { askToJoin, expectInRoom, expectPlaying, letIn, openFilm, openPage } from "./room";
 import { hashToken, randomId } from "../../shared/bytes";
-import { SERVER_MAX_SOCKETS, SILENT_AFTER, TAKEOVER_AFTER } from "../../shared/constants";
+import {
+  HELLO_LIMIT,
+  SERVER_MAX_SOCKETS,
+  SERVER_SPARE_SOCKETS,
+  SILENT_AFTER,
+  TAKEOVER_AFTER,
+} from "../../shared/constants";
 import { ALIVE, ALIVE_ANSWER, type FromServer, type Sealed, type ToServer } from "../../shared/signaling";
 
 const FORGETFUL = "http://localhost:8798";
@@ -199,7 +205,7 @@ test.describe("room server", () => {
     await new Promise((resolve) => setTimeout(resolve, 4000));
     other.send({ t: "claim", token: stranger });
     guest.send({ t: "claim", token: second });
-    expect(await guest.next()).toEqual({ t: "claimed" }); // Once, so both early tries were refused
+    expect(await guest.next()).toMatchObject({ t: "claimed", heirs: expect.arrayContaining([await hashToken(first)]) }); // Once, so both early tries were refused
 
     const late = await open(baseURL!, roomId, { t: "host", token: first });
     expect(await late.next()).toEqual({ t: "error", code: "bad-token" });
@@ -208,6 +214,7 @@ test.describe("room server", () => {
     expect(await other.next()).toEqual({ t: "host-online" }); // Its first message since the host left
 
     next.send({ t: "end" });
+    expect(await next.next()).toEqual({ t: "ended" });
     await expect(async () => {
       const visitor = await open(baseURL!, roomId, { t: "guest" });
       expect(await visitor.next()).toEqual({ t: "error", code: "not-found" });
@@ -237,7 +244,7 @@ test.describe("room server", () => {
     silent.guest.send({ t: "claim", token: heir }); // Too early
     await new Promise((resolve) => setTimeout(resolve, 7000));
     rooms.forEach(({ guest }) => guest.send({ t: "claim", token: heir }));
-    expect(await silent.guest.next()).toEqual({ t: "claimed" });
+    expect(await silent.guest.next()).toMatchObject({ t: "claimed" });
     expect(await silent.host.closed).toBe("Silent");
     alive.host.socket.close();
     expect(await alive.guest.next()).toEqual({ t: "host-offline" }); // And no claim before it
@@ -268,6 +275,20 @@ test.describe("room server", () => {
     const extra = await open(baseURL!, roomId, { t: "guest" });
     expect(await extra.next()).toEqual({ t: "error", code: "busy" });
     [host, ...guests].forEach(({ socket }) => socket.close());
+  });
+
+  test("isn't blocked by connections that never say who they are", async ({ baseURL }) => {
+    const roomId = randomId(16);
+    const url = `${baseURL!.replace("http", "ws")}/api/rooms/${roomId}`;
+    const silent = Array.from(
+      { length: SERVER_MAX_SOCKETS + SERVER_SPARE_SOCKETS },
+      () => new WebSocket(url, { headers: { Origin: baseURL! } } as unknown as string[]),
+    );
+    await Promise.all(silent.map((socket) => new Promise((resolve) => (socket.onopen = resolve))));
+    const host = { t: "host", token: randomId(32) } as const;
+    expect(await (await open(baseURL!, roomId, host)).next()).toEqual({ t: "error", code: "busy" });
+    await new Promise((resolve) => setTimeout(resolve, HELLO_LIMIT + 500));
+    expect(await (await open(baseURL!, roomId, host)).next()).toMatchObject({ t: "ready" });
   });
 
   test("forgets a room some time after everyone has left", async ({ baseURL }) => {

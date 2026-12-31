@@ -19,10 +19,21 @@ export async function newRoom(name: string): Promise<SavedRoom> {
   };
 }
 
+/** What this browser remembers of a link's room. Throws if the link isn't the one that led there before. */
+export async function rememberedRoom(roomId: string, secrets: LinkSecrets): Promise<SavedRoom | undefined> {
+  const saved = await savedRoom(roomId).catch((error: unknown) => {
+    console.warn("[rooms] could not look for a saved room", error); // Without storage, everyone is new
+  });
+  if (saved && formatFragment(saved.secrets) !== formatFragment(secrets)) {
+    throw new Error("This link has been changed since you were in this room. Ask the host to send it again.");
+  }
+  return saved ?? undefined;
+}
+
 /** The room of a link. Whoever was there before is recognized, and comes back as what they were. */
 export async function roomFromLink(roomId: string, secrets: LinkSecrets, name: string): Promise<SavedRoom> {
-  const saved = await savedRoom(roomId).catch(() => undefined); // Without storage, everyone is new
-  return saved ? { ...saved, secrets, name } : blankRoom(roomId, secrets, name, await createSigningKeys());
+  const saved = await rememberedRoom(roomId, secrets);
+  return saved ? { ...saved, name } : blankRoom(roomId, secrets, name, await createSigningKeys());
 }
 
 const blankRoom = (roomId: string, secrets: LinkSecrets, name: string, keys: CryptoKeyPair): SavedRoom => ({

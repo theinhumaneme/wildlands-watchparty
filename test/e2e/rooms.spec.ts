@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import { openRoomWith, person, press } from "./people";
 import {
   askToJoin,
@@ -237,4 +237,65 @@ test("an empty room can be opened again from its link, by anyone who was in it",
   await press(host, "Join");
   await expect(role(host)).toHaveText("Hana Member", { timeout: 20_000 });
   await expect(names(host)).toHaveText(["Ana", "Hana", "Eve"]);
+});
+
+test("someone who was removed has to ask a new host too, even one who hadn't heard of it", async ({ browser }) => {
+  const { host, guests } = await openEmptyWith(browser, ["Ana", "Bo"]);
+  const [ana, bo] = guests as [Page, Page];
+  await host.evaluate(() => {
+    const { send } = RTCDataChannel.prototype;
+    RTCDataChannel.prototype.send = function (this: RTCDataChannel, data: never) {
+      if (!String(data).startsWith('{"t":"deputy"')) {
+        send.call(this, data);
+      }
+    };
+  });
+  await press(host, "Remove Bo");
+  await expect(bo.getByRole("status")).toHaveText("The host removed you from the room.");
+  await makeHost(host, "Ana");
+  await expect(role(ana)).toHaveText("Ana Host");
+  await expect(names(ana)).toHaveCount(2, { timeout: 20_000 }); // Hana is still known
+  await press(bo, "Ask again");
+  await expect(requestFrom(ana, "Bo")).toBeVisible();
+});
+
+test("a changed link doesn't get into a room someone was in, and doesn't spoil the real one", async ({ browser }) => {
+  const { guests, link } = await openEmptyWith(browser, ["Ana"]);
+  const [ana] = guests as [Page];
+  await ana.goto("about:blank");
+  await ana.goto(link.replace(/#.{4}/, "#AAAA"));
+  await expect(ana.getByRole("alert")).toContainText("This link has been changed");
+  await expect(ana.getByRole("textbox")).toHaveCount(0);
+  await ana.goto("about:blank");
+  await ana.goto(link);
+  await expect(ana.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+});
+
+test("a room doesn't end without the server, and says so", async ({ browser }) => {
+  let isBlocked = false;
+  const routes: WebSocketRoute[] = [];
+  const host = await openPage(browser, "host", (page) =>
+    page.routeWebSocket(/\/api\/rooms\//, (route) => {
+      if (isBlocked) {
+        void route.close();
+      } else {
+        routes.push(route);
+        route.connectToServer();
+      }
+    }),
+  );
+  await openEmpty(host);
+  isBlocked = true;
+  await Promise.all(routes.map((route) => route.close()));
+  const end = async () => {
+    await press(host, "End room");
+    await press(host, "End it");
+  };
+  await end();
+  await expect(host.getByRole("status")).toContainText("The room hasn't ended");
+  isBlocked = false;
+  await expect(async () => {
+    await end();
+    await expect(host.getByRole("status")).toHaveText("You ended the room.", { timeout: 1000 });
+  }).toPass({ timeout: 20_000 });
 });

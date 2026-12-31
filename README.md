@@ -228,7 +228,7 @@ has let them in. The relay passes on encrypted data that it can't read.
 
 ## Good to know
 
-- **Not tried yet:** real phones, Firefox and Safari as guests, passing the film on between separate homes, and the relay.
+- **Not tried yet:** real phones, Safari as a guest, passing the film on between separate homes, and the relay.
 - **Upload speed is the ceiling.** If everyone gets the film straight from the host, then
   with 50 Mbps, a two-hour film can be about 36 GB for one friend, 18 GB for two, 12 GB for three, 9 GB for four or 4 GB for
   nine. "Advanced info" shows the host how many friends a film suits that way. When guests help, the host sends at most three copies, but it only works as well as their upload speeds.

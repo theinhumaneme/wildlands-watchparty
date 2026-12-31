@@ -36,6 +36,11 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 - **Security headers for pages come from `public/_headers`**, not `worker/index.ts`, because Cloudflare serves the page
   files without running the Worker.
 
+- **A film that doesn't open says why after 15 seconds** without progress, to the guest and in the host's list. Some
+  networks and VPNs carry the chat but drop the film.
+- **A saved room opens only with its own link.** With another secret in the link, someone could be led into a fake room
+  with their real key.
+
 ## Rooms and hosts
 
 The owner asked for rooms that go on without their film or their first host. In the spec, a room is one film and one host,
@@ -52,6 +57,14 @@ and changing hosts is out of scope.
   host hand over at any time, and anyone on that list take over once the host has been gone for 30 seconds.
 - **Someone who was removed is off that list, but keeps their signature.** They could pose as the host only together with
   whoever controls the server, who could change the code of the page anyway.
+- **A new host checks their list against the server's.** A guest's copy of who has been let in can be from before someone
+  was removed. The server's list of hashes is current, so whoever isn't on it has to ask again.
+- **Ending the room needs the server.** Without its answer within 5 seconds the room goes on and says so. It used to look
+  ended while the server still had it.
+- **Connections that never say who they are** are closed after 10 seconds when another one comes, and one place is always
+  left for the host.
+- **Relay credentials** last 6 hours and are only given out while a guest is there. Someone can still open a room and
+  join it themselves to get some. Without accounts that can't be prevented, only made slower.
 - **Taking over goes by who was let in first**, with 3 seconds for each before the next one tries.
 - **Pages tell the server every 10 seconds that they're still there.** The server answers without waking the room. A host
   who hasn't done so for 75 seconds counts as gone. It isn't sooner because browsers slow down hidden pages.
@@ -201,10 +214,10 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
 
 - **Chrome for Testing instead of installed Chrome.** Chrome isn't installed on the build machine. Chrome for Testing has
   H.264, AAC and HEVC, unlike older bundled Chromium. `CHANNEL=chrome npm run test:e2e` uses an installed Chrome.
-- **Guests are only tested in Chrome.** The build machine's VPN stops two pages on it from connecting to each other.
-  Chrome gets around that when granted microphone permission, because it then offers every network interface. The
-  microphone is never opened, and the test browser has a fake one. Firefox and WebKit have no such way around, so there
-  only the player is tested, on the host's side.
+- **Guests are tested in Chrome, and one test has a guest in Firefox.** The build machine's VPN stops two pages on it from
+  connecting to each other. Chrome gets around that when granted microphone permission, because it then offers every
+  network interface. The microphone is never opened, and the test browser has a fake one. Firefox has settings that do
+  the same. WebKit has no way around it, so there only the player is tested, on the host's side.
 
 ## Dependencies
 

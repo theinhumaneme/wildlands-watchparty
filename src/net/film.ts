@@ -63,7 +63,8 @@ export function serveFilm(
   /** Called with the size of everything that is sent. */
   onSent: (bytes: number) => void = () => undefined,
 ): void {
-  const open = new Map<number, AbortController>();
+  /** What's asked for and not sent or canceled yet. */
+  const open = new Map<number, Reply>();
   let queue = Promise.resolve();
   channel.bufferedAmountLowThreshold = FILM_LOW_WATER;
 
@@ -72,13 +73,17 @@ export function serveFilm(
     source: Servable;
     start: number;
     end: number;
-    first: Promise<Bytes>;
+    abort: AbortController;
+    /** The start of it, until it's sent or canceled, so that no film is held for nothing. */
+    first?: Promise<Bytes> | undefined;
   }
-  const reply = async ({ r, source, start, end, first }: Reply) => {
-    const wanted = () => open.has(r) && channel.readyState === "open";
+  const reply = async (asked: Reply) => {
+    const { r, source, start, end, abort } = asked;
+    const wanted = () => open.get(r) === asked && channel.readyState === "open";
     for (let position = start; position < end && wanted(); position += DISK_READ) {
       const blockEnd = Math.min(position + DISK_READ, end);
-      const block = await (position === start ? first : source.bytes(position, blockEnd, open.get(r)!.signal));
+      const block = await (position === start ? asked.first! : source.bytes(position, blockEnd, abort.signal));
+      asked.first = undefined;
       for (let offset = 0; offset < block.byteLength; offset += FILM_CHUNK) {
         await drained(channel);
         if (!wanted()) {
@@ -98,8 +103,12 @@ export function serveFilm(
       return;
     }
     if ("cancel" in request) {
-      open.get(request.cancel)?.abort();
-      open.delete(request.cancel);
+      const asked = open.get(request.cancel);
+      if (asked) {
+        asked.abort.abort();
+        asked.first = undefined;
+        open.delete(request.cancel);
+      }
       return;
     }
     const { r, start } = request;
@@ -110,9 +119,10 @@ export function serveFilm(
       return;
     }
     const abort = new AbortController();
-    open.set(r, abort);
     // Several can be on their way at once, but they're sent in order
     const first = source.bytes(start, Math.min(start + DISK_READ, end), abort.signal);
+    const asked: Reply = { r, source, start, end, abort, first };
+    open.set(r, asked);
     first.catch(() => undefined); // Reported below
     // Someone passing the film on may have to get it first, which is no reason to give up on them
     let ticks = 0;
@@ -124,7 +134,7 @@ export function serveFilm(
     const stopTelling = () => clearInterval(timer);
     first.then(stopTelling, stopTelling);
     queue = queue
-      .then(() => reply({ r, source, start, end, first }))
+      .then(() => reply(asked))
       .catch((error: unknown) => {
         if (abort.signal.aborted) {
           return;
@@ -134,7 +144,7 @@ export function serveFilm(
           channel.send(frame(r, FLAG_ERROR));
         }
       })
-      .finally(() => open.delete(r));
+      .finally(() => open.get(r) === asked && open.delete(r));
   });
 }
 

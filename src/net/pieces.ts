@@ -83,6 +83,11 @@ export class FilmPieces implements Servable {
     return readers.reduce((sum, { received }) => sum + received, 0);
   }
 
+  /** Whether some of the film has been asked for and isn't here yet. */
+  get isWaiting(): boolean {
+    return this.pending.size > 0;
+  }
+
   /** How long a piece takes from each guest that has sent some, in milliseconds. */
   get paces(): { id: string; pace: number }[] {
     return this.options.sources().flatMap(({ id }) => {

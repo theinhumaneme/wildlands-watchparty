@@ -44,6 +44,8 @@ interface Connection {
   bytesSent: number;
   /** What the guest last told us. */
   stats?: Stats;
+  /** Their requests for fingerprints, answered one at a time because each reads and hashes a lot of film. */
+  printing: Promise<void>;
   /** What we last told the guest about getting the film from others, as JSON. */
   shared?: string;
 }
@@ -295,12 +297,12 @@ export async function hostRoom(
   };
   const areLinked = (a: string, b: string) =>
     (sharing.plan.get(a)?.includes(b) || sharing.plan.get(b)?.includes(a)) ?? false;
-  const sendPrints = async (control: RTCDataChannel, batch: number) => {
-    const { film, file, prints } = showing!;
+  const sendPrints = async (control: RTCDataChannel, filmId: string, batch: number) => {
     const size = PRINTS_BATCH * PIECE;
-    if (batch * size >= film.size) {
+    if (control.readyState !== "open" || showing?.film.filmId !== filmId || batch * size >= showing.film.size) {
       return;
     }
+    const { film, file, prints } = showing;
     const found =
       prints.get(batch) ??
       file
@@ -314,6 +316,7 @@ export async function hostRoom(
           ),
         );
     prints.set(batch, found);
+    found.catch(() => prints.delete(batch)); // The next one to ask may have more luck
     send(control, { t: "prints", film: film.filmId, batch, prints: await found });
   };
 
@@ -344,7 +347,7 @@ export async function hostRoom(
       () => lost(member, number),
     );
     const control = peer.pc.createDataChannel("control");
-    const connection: Connection = { number, peer, control, isOpen: false, bytesSent: 0 };
+    const connection: Connection = { number, peer, control, isOpen: false, bytesSent: 0, printing: Promise.resolve() };
     connections.set(member.id, connection);
     serveFilm(
       peer.pc.createDataChannel("film"),
@@ -406,11 +409,10 @@ export async function hostRoom(
           }
           return;
         case "prints":
-          return message.film === showing?.film.filmId
-            ? void sendPrints(control, message.batch).catch((error: unknown) =>
-                console.warn("[host] could not read the film", error),
-              )
-            : undefined;
+          connection.printing = connection.printing
+            .then(() => sendPrints(control, message.film, message.batch))
+            .catch((error: unknown) => console.warn("[host] could not read the film", error));
+          return;
         case "heir":
           lobby.setHeir(member.key, message.hash);
           return shareHeirs();
@@ -648,11 +650,14 @@ export async function hostRoom(
     lines: () => lines,
     say: (text) => say(HOST_ID, name, text),
     end: async () => {
+      if (!(await signaling.end())) {
+        onStatus({ message: "The room hasn't ended, because the server can't be reached. Try again.", error: true });
+        return;
+      }
       isOver = true;
       const peerIds = [...lobby.members, ...lobby.requests].flatMap(({ peerId }) => peerId ?? []);
       peerIds.forEach((peerId) => sendTo(peerId, { kind: "closed", reason: "ended" }));
       await Promise.all([signaling.flush(), deleteRoom(roomId).catch(() => undefined)]);
-      signaling.end();
       finish("ended");
     },
     close,

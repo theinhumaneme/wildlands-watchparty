@@ -416,9 +416,23 @@ function readVint(bytes: Uint8Array, at: number, keepMarker = false) {
 
 const toNumber = (bytes: Uint8Array): number => bytes.reduce((value, byte) => value * 256 + byte, 0);
 
+/** More than any subtitle, even one with pictures. A few kilobytes can be made to unpack to gigabytes. */
+const INFLATED_MAX = 4 * 1024 * 1024;
+
+/** Returns nothing if it's far too large to be real. */
 async function inflate(data: Bytes): Promise<Bytes> {
-  const stream = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
+  let size = 0;
+  const parts: Bytes[] = [];
+  const reader = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate")).getReader();
+  for (let next = await reader.read(); !next.done; next = await reader.read()) {
+    size += next.value.byteLength;
+    if (size > INFLATED_MAX) {
+      void reader.cancel();
+      return new Uint8Array();
+    }
+    parts.push(next.value);
+  }
+  return new Uint8Array(await new Blob(parts).arrayBuffer());
 }
 
 /** In MKV, an ASS line is: ReadOrder, Layer, Style, Name, MarginL, MarginR, MarginV, Effect, Text. */

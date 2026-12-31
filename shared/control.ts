@@ -28,7 +28,7 @@ export interface RoomState {
 }
 
 /** "blocked" is for someone whose browser can't play the film. */
-export type MemberStatus = "checking" | "loading" | "ready" | "away" | "blocked";
+export type MemberStatus = "checking" | "stuck" | "loading" | "ready" | "away" | "blocked";
 
 /** Someone in the room. Names aren't unique, so everything else goes by `id`. */
 export interface Person {
@@ -130,7 +130,7 @@ export interface Approved {
 }
 
 const id = string(64, 1);
-const isStatus: Check<MemberStatus> = literal("checking", "loading", "ready", "away", "blocked");
+const isStatus: Check<MemberStatus> = literal("checking", "stuck", "loading", "ready", "away", "blocked");
 const isName = string(NAME_MAX, 1);
 const isFilm: Check<Film> = object({ filmId: id, name: string(500), size: integer });
 const isMembers: Check<Person[]> = array(object({ id, name: isName, status: isStatus }), ROOM_SIZE);

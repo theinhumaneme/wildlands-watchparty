@@ -1,8 +1,8 @@
 import { mkdtemp, open, copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { devices, expect, test, type Page } from "@playwright/test";
-import { openRoomWith, person, press } from "./people";
+import { devices, expect, firefox, test, type Page } from "@playwright/test";
+import { control, openRoomWith, person, press, resumeFilm, stopFilm } from "./people";
 import {
   askToJoin,
   currentTime,
@@ -159,6 +159,55 @@ test("a guest whose browser can't play the film is told what to do, and the host
   await bo.getByRole("textbox", { name: "Message" }).fill("I'll switch browsers");
   await bo.getByRole("textbox", { name: "Message" }).press("Enter");
   await expect(host.getByRole("log")).toContainText("I'll switch browsers");
+});
+
+test("a guest who gets the chat but not the film is told so, and goes on if it comes after all", async ({
+  browser,
+}) => {
+  const host = await openPage(browser, "host", control);
+  const link = await openEmpty(host);
+  const guest = await openPage(browser, "guest");
+  await askToJoin(guest, link, "Ana");
+  await letIn(host, "Ana");
+  await expect(guest.getByText("Hana hasn't picked a film yet.")).toBeVisible({ timeout: 20_000 });
+  await stopFilm(host);
+  await pickFilm(host, fixture("h264-aac.mkv"));
+  await expect(person(host, "Ana")).toContainText("checking the film");
+  await expect(guest.getByRole("status")).toContainText("The film isn't getting through", { timeout: 25_000 });
+  await expect(person(host, "Ana")).toContainText("can't get the film to open");
+  await resumeFilm(host);
+  await expectInRoom(guest);
+  await expect(guest.getByRole("status")).toHaveText("");
+  await expect(person(host, "Ana")).not.toContainText("film");
+});
+
+test("a guest in Firefox watches along, and doesn't hold up the others if it can't go on", async ({ browser }) => {
+  const firefoxBrowser = await firefox.launch({
+    channel: undefined, // These two are Chrome's in this project
+    args: [],
+    // Lets it connect to another browser on this computer, also past a VPN
+    firefoxUserPrefs: {
+      "media.autoplay.default": 0,
+      "media.peerconnection.ice.loopback": true,
+      "media.peerconnection.ice.obfuscate_host_addresses": false,
+    },
+  });
+  try {
+    const { host, link } = await openRoomWith(browser, [], "hevc10-aac.mkv");
+    const ana = await (await firefoxBrowser.newContext({ permissions: [] })).newPage();
+    await askToJoin(ana, link, "Ana");
+    await letIn(host, "Ana");
+    await expectInRoom(ana);
+    await press(host, "Play");
+    await expectPlaying(host);
+    await expectPlaying(ana);
+    await seekTo(host, 80); // Which Firefox can't do in such a film
+    await expect(ana.getByRole("status")).toContainText("can't start this film from here", { timeout: 20_000 });
+    await expect(person(host, "Ana")).toContainText("can't play this film");
+    await expectPlaying(host);
+  } finally {
+    await firefoxBrowser.close();
+  }
 });
 
 test("a guest who can't connect is told so", async ({ browser }) => {

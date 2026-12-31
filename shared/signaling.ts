@@ -69,10 +69,12 @@ export type FromServer =
   | { t: "relay"; from: string; msg: Sealed }
   | { t: "host-online" }
   | { t: "host-offline" }
-  /** The receiver is the host from now on, and should come back as such. */
-  | { t: "claimed" }
+  /** The receiver is the host from now on, and should come back as such. `heirs` are the hashes of who may take over. */
+  | { t: "claimed"; heirs: string[] }
   /** The receiver isn't the host any more, as they asked. */
   | { t: "transferred" }
+  /** The room is gone from the server. */
+  | { t: "ended" }
   | { t: "peer-gone"; peerId: string }
   | { t: "ice"; iceServers: IceServer[] }
   | { t: "error"; code: ErrorCode };

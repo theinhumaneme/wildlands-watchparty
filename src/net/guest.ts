@@ -4,6 +4,7 @@ import {
   BUFFER_AHEAD_SECONDS,
   SAVE_INTERVAL,
   STATS_INTERVAL,
+  STUCK_AFTER,
   TAKEOVER_AFTER,
   WAITING_AHEAD_SECONDS,
 } from "../../shared/constants";
@@ -315,6 +316,35 @@ export async function joinRoom(
     }
   };
 
+  /** Says so when a film doesn't get anywhere while it's opened. It goes on trying. */
+  const watchOpening = (opening: Showing) => {
+    let received = 0;
+    let movedAt = performance.now();
+    const timer = setInterval(() => {
+      const { reader } = opening;
+      if (showing !== opening || isHostGone) {
+        movedAt = performance.now(); // Being without a connection is shown already
+      } else if (reader.received !== received) {
+        received = reader.received;
+        movedAt = performance.now();
+        if (opening.status === "stuck") {
+          opening.status = "checking";
+          reportStatus();
+          onStatus({ message: "Loading the film.", error: false });
+        }
+      } else if (opening.status === "checking" && performance.now() - movedAt > STUCK_AFTER) {
+        opening.status = "stuck";
+        reportStatus();
+        fail(
+          reader.isWaiting
+            ? "The film isn't getting through, only the chat is. If you or the host use a VPN, turn it off and refresh the page, or try another network."
+            : "This browser has stopped while opening the film. Refresh the page, or open the link in the latest Chrome.",
+        );
+      }
+    }, 1000);
+    return () => clearInterval(timer);
+  };
+
   const showFilm = async (channel: RTCDataChannel, { clock }: Connection, film: Film) => {
     if (showing?.film.filmId === film.filmId) {
       showing.reader.attach(channel); // Reconnected: carry on with what's already loaded
@@ -352,12 +382,19 @@ export async function joinRoom(
       }),
       video,
       cancelReads: () => reader.cancelAll(),
-      onError: fail,
+      onError: (error) => {
+        // It has stopped for good, so nobody should wait for it
+        next.isStarted = false;
+        next.status = "blocked";
+        reportStatus();
+        fail(error);
+      },
     });
     const next = (showing = { film, reader, player, isStarted: false, status: "checking" } as Showing);
     limitAhead();
     reportStatus();
     onStatus({ message: "Loading the film.", error: false });
+    const stopWatching = watchOpening(next);
     try {
       await player.check(wantedAudio());
       await testVideo(player.videoKind);
@@ -375,6 +412,8 @@ export async function joinRoom(
         fail(error);
       }
       return;
+    } finally {
+      stopWatching();
     }
     if (showing === next) {
       next.isStarted = true;
@@ -522,9 +561,11 @@ export async function joinRoom(
       }
     },
     onHostOnline: () => (entry.state.at === "waiting" || (isHostGone && entry.asksAgain)) && ask(),
-    onClaimed: () => {
+    onClaimed: (heirs) => {
       if (!isClosed && room.chain.length > 0) {
         const next = snapshot();
+        // Ours may be from before someone was removed. The server's list isn't, and has no names or keys in it.
+        next.approved = next.approved.filter(({ key, heir }) => key === ownKey || (heir && heirs.includes(heir)));
         close();
         enter({ ...next, isHost: true });
       }
