@@ -7,6 +7,9 @@ type Playable = Pick<
   "currentTime" | "paused" | "seeking" | "readyState" | "playbackRate" | "play" | "pause" | "buffered"
 >;
 
+/** How often to check that the video is still at the room's position, in milliseconds. */
+export const FOLLOW_INTERVAL = 1000;
+
 const HAVE_FUTURE_DATA = 3;
 const lastRev = new WeakMap<Playable, number>();
 

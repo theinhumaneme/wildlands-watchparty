@@ -16,6 +16,9 @@ class FakeChannel extends EventTarget {
     const copy = typeof data === "string" ? data : data.slice().buffer;
     this.bufferedAmount += data.length;
     setTimeout(() => {
+      if (this.readyState === "closed") {
+        return; // Lost with the connection
+      }
       this.other.dispatchEvent(new MessageEvent("message", { data: copy }));
       const before = this.bufferedAmount;
       this.bufferedAmount -= data.length;
@@ -37,7 +40,8 @@ function connect(file: Blob) {
   host.other = guest;
   guest.other = host;
   serveFilm(host as unknown as RTCDataChannel, "film", file);
-  const reader = new FilmReader(guest as unknown as RTCDataChannel, "film", file.size);
+  const reader = new FilmReader("film", file.size);
+  reader.attach(guest as unknown as RTCDataChannel);
   return { host, guest, reader };
 }
 
@@ -93,7 +97,8 @@ describe("film channel", () => {
     const ask = (request: object) => guest.send(JSON.stringify(request));
     ask({ r: 1, film: "film", start: content.length, end: content.length + 1 });
     ask({ r: 2, film: "other", start: 0, end: 1 });
-    await expect.poll(() => host.sent.map(flagsOf)).toEqual([2, 2]);
+    ask({ r: 3, film: "film", start: 2, end: 1 });
+    await expect.poll(() => host.sent.map(flagsOf)).toEqual([2, 2, 2]);
 
     host.sent = [];
     host.bufferedAmount = FILM_HIGH_WATER + 1; // Keeps the first eight open
@@ -103,16 +108,25 @@ describe("film channel", () => {
     await expect.poll(() => host.sent.map(flagsOf)).toEqual([2]);
   });
 
-  it("fails open reads when the connection closes", async () => {
-    const { guest, reader } = connect(new Blob([content]));
+  it("finishes a read over the next connection when one is lost", async () => {
+    const { host, guest, reader } = connect(new Blob([content]));
     const read = bytesOf(reader.read(0, content.length));
+    while (host.sent.length <= 20) {
+      await new Promise((resolve) => setTimeout(resolve)); // expect.poll is too slow: the read would be over
+    }
+    host.close();
     guest.close();
-    await expect(read).rejects.toThrow("closed");
+
+    const next = connect(new Blob([content]));
+    reader.attach(next.guest as unknown as RTCDataChannel);
+    expect(Buffer.compare(await read, content)).toBe(0);
+    const [first] = next.guest.sent;
+    expect(JSON.parse(first as string).start).toBeGreaterThan(0); // Only what was missing
   });
 });
 
 describe("parseFilmRequest", () => {
-  it.each(["", "null", "[]", "5", '{"r":1}', '{"r":-1,"film":"f","start":0,"end":1}', '{"r":1,"film":"f","start":2,"end":1}', '{"r":1,"film":"f","start":0.5,"end":1}', '{"cancel":"1"}'])(
+  it.each(["", "null", "[]", "5", '{"r":1}', '{"r":-1,"film":"f","start":0,"end":1}', '{"r":1,"film":"f","start":0.5,"end":1}', '{"cancel":"1"}'])(
     "rejects %s",
     (text) => expect(parseFilmRequest(text)).toBeNull(),
   );

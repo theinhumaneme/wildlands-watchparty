@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectInSync, expectPlaying, films, measureSync, openRoom, seekTo } from "./room";
+import { currentTime, expectInSync, expectPlaying, films, measureSync, openRoom, seekTo } from "./room";
 
 for (const { file, converted } of films) {
   test(`${file} plays with sound on both sides`, async ({ browser }) => {
@@ -43,10 +43,15 @@ for (const file of ["h264-aac.mp4", "h264-aac.mkv", "h264-ac3.mkv", "h264-gop10.
     await expectPlaying(guest);
     const results: string[] = [];
     for (let i = 0; i < 10; i++) {
-      const target = Math.round(Math.random() * 1100) / 10;
+      // Far enough from here that being near the target means the seek has happened
+      const from = await currentTime(guest);
+      let target = from;
+      while (Math.abs(target - from) < 6) {
+        target = Math.round(Math.random() * 1100) / 10;
+      }
       const asked = Date.now();
       await seekTo(i % 2 ? host : guest, target);
-      await expect.poll(() => guest.locator("video").evaluate((v: HTMLVideoElement, t) => v.currentTime > t + 0.05 && v.currentTime < t + 5, target)).toBe(true);
+      await expect.poll(() => guest.locator("video").evaluate((v: HTMLVideoElement, t) => !v.seeking && v.readyState >= 3 && v.currentTime > t + 0.05 && v.currentTime < t + 5, target)).toBe(true);
       const resumed = Date.now() - asked;
       const loadedFrom = await guest.locator("video").evaluate((v: HTMLVideoElement) => v.buffered.start(0));
       expect(loadedFrom).toBeGreaterThan(target - 65); // At most 30 s each side, plus one key frame interval

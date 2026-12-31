@@ -1,25 +1,52 @@
 import { DurableObject } from "cloudflare:workers";
-import { HOST_ID, type FromServer, type IceServer, type ToServer } from "../shared/signaling";
+import { sha256, toBase64Url, utf8 } from "../shared/bytes";
+import { ROOM_LIFETIME, SERVER_MAX_MESSAGE, SERVER_MAX_PER_SECOND, SERVER_MAX_SOCKETS } from "../shared/constants";
+import { HOST_ID, isSealed, type ErrorCode, type FromServer, type IceServer, type ToServer } from "../shared/signaling";
+import { either, literal, object, parseJson, string, type Check } from "../shared/validate";
 
 export interface Env {
   ROOM: DurableObjectNamespace<Room>;
   TURN_KEY_ID?: string;
   TURN_API_TOKEN?: string;
+  /** Overrides how long an empty room is remembered, in milliseconds. Only for tests. */
+  ROOM_LIFETIME?: string;
 }
+
+const isToServer: Check<ToServer> = either(
+  object({ t: literal("host"), token: string(43, 43) }),
+  object({ t: literal("guest", "ice") }),
+  object({ t: literal("relay"), to: string(36, 1), msg: isSealed }),
+) as Check<ToServer>;
 
 const STUN_ONLY: IceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
 const TURN_LIFETIME_SECONDS = 12 * 60 * 60;
 
-/** Introduces browsers to each other. A socket has no peer ID until it says whether it is the host or a guest. */
+/**
+ * Introduces browsers to each other, without being able to read what they say. A socket has no peer ID until it says
+ * whether it is the host or a guest. Only a hash of the host's token is stored, and message contents are never logged.
+ */
 export class Room extends DurableObject<Env> {
+  /** Messages per socket in the current second. Losing this when the object sleeps is fine: that takes a quiet spell. */
+  private readonly recent = new WeakMap<WebSocket, { second: number; count: number }>();
+
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
+    const isFull = this.ctx.getWebSockets().length >= SERVER_MAX_SOCKETS;
     this.ctx.acceptWebSocket(server);
+    if (isFull) {
+      refuse(server, "busy");
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
   override async webSocketMessage(socket: WebSocket, data: string | ArrayBuffer): Promise<void> {
-    const message = parse(data);
+    if ((typeof data === "string" ? utf8(data) : data).byteLength > SERVER_MAX_MESSAGE) {
+      return refuse(socket, "too-large");
+    }
+    if (this.isTooFast(socket)) {
+      return refuse(socket, "rate-limited");
+    }
+    const message = parseJson(data, isToServer);
     if (!message) {
       return;
     }
@@ -42,24 +69,43 @@ export class Room extends DurableObject<Env> {
     }
   }
 
-  override webSocketClose(socket: WebSocket): void {
+  override async webSocketClose(socket: WebSocket): Promise<void> {
     const peerId = peerIdOf(socket);
+    socket.serializeAttachment(null);
     if (peerId === HOST_ID) {
       this.sendToGuests({ t: "host-offline" });
     } else if (peerId) {
       this.sendTo(HOST_ID, { t: "peer-gone", peerId });
     }
+    if (!this.ctx.getWebSockets().some((other) => other !== socket)) {
+      await this.ctx.storage.setAlarm(Date.now() + Number(this.env.ROOM_LIFETIME ?? ROOM_LIFETIME));
+    }
   }
 
-  private async joinAsHost(socket: WebSocket, token: unknown): Promise<void> {
-    if (typeof token !== "string") {
-      return;
+  override webSocketError(socket: WebSocket): Promise<void> {
+    return this.webSocketClose(socket);
+  }
+
+  /** The room has been empty for its whole lifetime, unless someone came back. */
+  override async alarm(): Promise<void> {
+    if (this.ctx.getWebSockets().length === 0) {
+      await this.ctx.storage.deleteAll();
     }
-    const hash = await sha256(token);
+  }
+
+  private isTooFast(socket: WebSocket): boolean {
+    const second = Math.floor(Date.now() / 1000);
+    const previous = this.recent.get(socket);
+    const count = previous?.second === second ? previous.count + 1 : 1;
+    this.recent.set(socket, { second, count });
+    return count > SERVER_MAX_PER_SECOND;
+  }
+
+  private async joinAsHost(socket: WebSocket, token: string): Promise<void> {
+    const hash = toBase64Url(await sha256(utf8(token)));
     const stored = await this.ctx.storage.get<string>("hostTokenHash");
     if (stored && stored !== hash) {
-      send(socket, { t: "error", code: "bad-token" });
-      return;
+      return refuse(socket, "bad-token");
     }
     if (!stored) {
       await this.ctx.storage.put("hostTokenHash", hash);
@@ -75,8 +121,7 @@ export class Room extends DurableObject<Env> {
 
   private async joinAsGuest(socket: WebSocket): Promise<void> {
     if (!(await this.ctx.storage.get("hostTokenHash"))) {
-      send(socket, { t: "error", code: "not-found" });
-      return;
+      return refuse(socket, "not-found");
     }
     const peerId = crypto.randomUUID();
     socket.serializeAttachment(peerId);
@@ -138,19 +183,7 @@ function send(socket: WebSocket, message: FromServer): void {
   }
 }
 
-function parse(data: string | ArrayBuffer): ToServer | null {
-  if (typeof data !== "string") {
-    return null;
-  }
-  try {
-    const value: unknown = JSON.parse(data);
-    return typeof value === "object" && value !== null ? (value as ToServer) : null;
-  } catch {
-    return null;
-  }
-}
-
-async function sha256(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+function refuse(socket: WebSocket, code: ErrorCode): void {
+  send(socket, { t: "error", code });
+  socket.close(1008, code);
 }

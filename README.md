@@ -3,9 +3,11 @@
 Watch a video file from your computer in sync with friends, straight from browser to browser. The full plan is in
 [SPEC.md](SPEC.md), and choices made along the way are in [DECISIONS.md](DECISIONS.md).
 
-**Status: milestone 1.** The film plays for one guest, and play, pause and seek work from both sides. There is no
-encryption of the setup messages and no approval yet: anyone with a room's link gets in, so share links
-privately.
+**Status: milestone 2.** Up to four guests watch in sync. Each one asks to join and the host lets them in. Setup messages
+are end-to-end encrypted, so the server can't read names, the film's title or connection details. Waiting for slow
+guests, carrying on after the host refreshes, subtitles, audio tracks, stats and chat are still to come.
+
+For now the room ends when the host refreshes or closes the tab.
 
 ## Run it on this computer
 
@@ -19,7 +21,10 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:8787, pick a file, and open the link in another window.
+Open http://localhost:8787, enter a name, pick a file, and open the link in another window.
+
+If the second window can't connect and this computer uses a VPN, turn it off for this test. Many VPNs drop traffic
+between two windows on the same computer.
 
 ## Test it
 

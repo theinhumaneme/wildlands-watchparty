@@ -11,6 +11,7 @@ import {
   FILM_MAX_OPEN,
   FILM_MAX_REQUEST,
 } from "../../shared/constants";
+import { either, integer, object, parseJson, string, type Check } from "../../shared/validate";
 
 /** `r` is the request ID and `end` is exclusive. Replies are binary frames, see `frame`. */
 export type FilmRequest = { r: number; film: string; start: number; end: number } | { cancel: number };
@@ -31,32 +32,14 @@ function frame(id: number, flags: number, data = new Uint8Array()): Uint8Array<A
   return bytes;
 }
 
-export function parseFilmRequest(data: unknown): FilmRequest | null {
-  let value: Partial<Record<"r" | "film" | "start" | "end" | "cancel", unknown>> | null;
-  try {
-    value = JSON.parse(String(data)) as typeof value;
-  } catch {
-    return null;
-  }
-  if (typeof value !== "object" || value === null) {
-    return null;
-  }
-  const { r, film, start, end, cancel } = value;
-  if (isId(cancel)) {
-    return { cancel };
-  }
-  const valid =
-    isId(r) &&
-    typeof film === "string" &&
-    Number.isSafeInteger(start) &&
-    Number.isSafeInteger(end) &&
-    (start as number) >= 0 &&
-    (end as number) > (start as number);
-  return valid ? { r, film, start: start as number, end: end as number } : null;
-}
+const requestId: Check<number> = (value): value is number => integer(value) && value <= 0xffffffff;
 
-const isId = (value: unknown): value is number =>
-  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 0xffffffff;
+const isFilmRequest: Check<FilmRequest> = either(
+  object({ cancel: requestId }),
+  object({ r: requestId, film: string(64), start: integer, end: integer }),
+);
+
+export const parseFilmRequest = (data: unknown): FilmRequest | null => parseJson(data, isFilmRequest, 1000);
 
 /** Answers one guest's film requests from the host's file, in the order they arrive. */
 export function serveFilm(channel: RTCDataChannel, filmId: string, file: Blob): void {
@@ -125,6 +108,7 @@ function drained(channel: RTCDataChannel): Promise<void> {
 }
 
 interface OpenRead {
+  id: number;
   controller: ReadableStreamDefaultController<Uint8Array>;
   position: number;
   end: number;
@@ -132,66 +116,72 @@ interface OpenRead {
   requestEnd: number;
 }
 
-/** Reads the host's film over a data channel. */
+/** Reads the host's film. Reads outlive a lost connection: the next one asks for the bytes still missing. */
 export class FilmReader {
   private readonly reads = new Map<number, OpenRead>();
+  private channel?: RTCDataChannel;
   private nextId = 0;
 
   constructor(
-    private readonly channel: RTCDataChannel,
     private readonly filmId: string,
     readonly size: number,
-  ) {
+  ) {}
+
+  /** Uses this open channel from now on. */
+  attach(channel: RTCDataChannel): void {
+    this.channel = channel;
     channel.binaryType = "arraybuffer";
-    channel.addEventListener("message", this.onMessage);
-    channel.addEventListener("close", () => this.failAll(new Error("The connection to the host closed")));
+    channel.addEventListener("message", ({ data }) => {
+      if (channel === this.channel) {
+        this.receive(data);
+      }
+    });
+    for (const read of [...this.reads.values()]) {
+      this.reads.delete(read.id);
+      this.request(read);
+    }
   }
 
   /** Streams the bytes from `start` up to, but not including, `end`. */
   read(start: number, end: number): ReadableStream<Uint8Array> {
-    let id: number;
+    let read: OpenRead;
     return new ReadableStream<Uint8Array>({
       start: (controller) => {
-        id = this.request({ controller, position: start, end, requestEnd: start });
+        read = { id: -1, controller, position: start, end, requestEnd: start };
+        this.request(read);
       },
-      cancel: () => this.cancel(id),
+      cancel: () => this.cancel(read),
     });
   }
 
   /** Drops every open read, because a seek made them useless. */
   cancelAll(): void {
-    for (const id of [...this.reads.keys()]) {
-      const { controller } = this.reads.get(id)!;
-      this.cancel(id);
-      controller.error(new DOMException("Read canceled", "AbortError"));
+    for (const read of [...this.reads.values()]) {
+      this.cancel(read);
+      read.controller.error(new DOMException("Read canceled", "AbortError"));
     }
   }
 
-  private request(read: OpenRead): number {
-    const id = this.nextId++;
-    if (this.channel.readyState !== "open") {
-      read.controller.error(new Error("The connection to the host closed"));
-      return id;
-    }
+  private request(read: OpenRead): void {
+    read.id = this.nextId++;
     read.requestEnd = Math.min(read.position + FILM_MAX_REQUEST, read.end);
-    this.reads.set(id, read);
-    this.send({ r: id, film: this.filmId, start: read.position, end: read.requestEnd });
-    return id;
+    this.reads.set(read.id, read);
+    this.send({ r: read.id, film: this.filmId, start: read.position, end: read.requestEnd });
   }
 
-  private cancel(id: number): void {
+  private cancel({ id }: OpenRead): void {
     if (this.reads.delete(id)) {
       this.send({ cancel: id });
     }
   }
 
   private send(request: FilmRequest): void {
-    if (this.channel.readyState === "open") {
+    if (this.channel?.readyState === "open") {
       this.channel.send(JSON.stringify(request));
     }
   }
 
-  private readonly onMessage = ({ data }: MessageEvent): void => {
+  private receive(data: unknown): void {
     if (!(data instanceof ArrayBuffer) || data.byteLength < HEADER_BYTES) {
       return;
     }
@@ -221,12 +211,5 @@ export class FilmReader {
         read.controller.close();
       }
     }
-  };
-
-  private failAll(error: Error): void {
-    for (const { controller } of this.reads.values()) {
-      controller.error(error);
-    }
-    this.reads.clear();
   }
 }

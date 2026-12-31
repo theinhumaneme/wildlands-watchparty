@@ -14,8 +14,24 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 ## Deployment
 
 - **Public before milestone 2.** The spec keeps the milestone 1 build off public addresses. On 2026-12-31 the owner chose
-  to deploy it anyway, under the name Wildlands. Until milestone 2, the server can read connection setup messages, and
-  anyone with a room's link gets in without being approved.
+  to deploy it anyway, under the name Wildlands. In that build the server can read connection setup messages, and anyone
+  with a room's link gets in without being approved. Deploying milestone 2 fixes both.
+
+## Joining and encryption
+
+- **`seq` starts from the clock**, not 0, and so do connection numbers. They keep going up after a refresh without having
+  to be stored.
+- **The host's key lives only in memory** until milestone 3, which saves it so the host can carry on after a refresh.
+- **Guests repeat an unanswered request every 15 seconds.** The spec has the host ignore someone for 60 seconds after
+  turning them away. Without repeating, a guest who refreshed in that time would wait forever.
+- **One place per guest key.** Opening the link in a second tab moves the guest there, and the first tab says so.
+- **Everyone needs a name**, the host included (the owner asked for this). Everyone in the room sees the list of names.
+- **A connection that closes is retried like one that failed**, as long as the guest is still on the room server.
+- **A guest who vanishes without closing the tab** stays on the list for around 10 seconds, until the connection times out.
+- **Message checks are about 60 lines of our own** in `shared/validate.ts`. A validation library would be a new runtime
+  dependency.
+- **Security headers for pages come from `public/_headers`**, not `worker/index.ts`, because Cloudflare serves the page
+  files without running the Worker.
 
 ## Player
 

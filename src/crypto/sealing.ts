@@ -1,0 +1,96 @@
+import { fromBase64Url, randomBytes, sha256, toBase64Url, utf8, type Bytes } from "../../shared/bytes";
+import { isInner, isSealed, type Inner, type Sealed } from "../../shared/signaling";
+import { parseJson } from "../../shared/validate";
+import { exportPublicKey, importPublicKey, sign, verify } from "./keys";
+
+const VERSION = 1;
+const IV_BYTES = 12;
+
+export interface Opened {
+  body: string;
+  /** The sender's public key, as base64url. It identifies them, whatever peer ID the server gives them. */
+  key: string;
+}
+
+/**
+ * Seals messages so that the server can pass them on but not read, change, repeat or redirect them.
+ *
+ * With `hostKeyHash`, only messages from the host with that key are accepted. Without it, each peer is held to the
+ * first key it uses.
+ */
+export class Sealer {
+  private readonly lastSeq = new Map<string, number>();
+  private readonly keyOf = new Map<string, string>();
+  private seq = 0;
+  private publicKey?: string;
+
+  constructor(
+    private readonly roomId: string,
+    private readonly signalingKey: CryptoKey,
+    private readonly keys: CryptoKeyPair,
+    private readonly hostKeyHash?: Bytes,
+  ) {}
+
+  async seal(from: string, to: string, body: string): Promise<Sealed> {
+    // Based on the time, so it still goes up after a refresh
+    const seq = (this.seq = Math.max(this.seq + 1, Date.now()));
+    this.publicKey ??= toBase64Url(await exportPublicKey(this.keys.publicKey));
+    const signature = await sign(this.keys.privateKey, this.signedText(from, to, seq, body));
+    const inner: Inner = { seq, body, pub: this.publicKey, sig: toBase64Url(signature) };
+    const iv = randomBytes(IV_BYTES);
+    const ciphertext = await crypto.subtle.encrypt(
+      this.cipher(iv, from, to),
+      this.signalingKey,
+      utf8(JSON.stringify(inner)),
+    );
+    return { v: VERSION, iv: toBase64Url(iv), ct: toBase64Url(new Uint8Array(ciphertext)) };
+  }
+
+  /** Returns null for any message that must be dropped. Calls for one sender must not overlap. */
+  async open(from: string, to: string, sealed: unknown): Promise<Opened | null> {
+    try {
+      if (!isSealed(sealed)) {
+        return null;
+      }
+      const plaintext = await crypto.subtle.decrypt(
+        this.cipher(fromBase64Url(sealed.iv), from, to),
+        this.signalingKey,
+        fromBase64Url(sealed.ct),
+      );
+      const inner = parseJson(new TextDecoder().decode(plaintext), isInner);
+      if (!inner || inner.seq <= (this.lastSeq.get(from) ?? -1) || !(await this.isExpectedKey(from, inner.pub))) {
+        return null;
+      }
+      const key = await importPublicKey(fromBase64Url(inner.pub));
+      if (!(await verify(key, fromBase64Url(inner.sig), this.signedText(from, to, inner.seq, inner.body)))) {
+        return null;
+      }
+      this.lastSeq.set(from, inner.seq);
+      this.keyOf.set(from, inner.pub);
+      return { body: inner.body, key: inner.pub };
+    } catch {
+      return null; // Decryption failed, or a key or signature is malformed
+    }
+  }
+
+  /** Forgets a peer that left. The server never uses its ID again. */
+  forget(peerId: string): void {
+    this.lastSeq.delete(peerId);
+    this.keyOf.delete(peerId);
+  }
+
+  private async isExpectedKey(from: string, publicKey: string): Promise<boolean> {
+    if (this.hostKeyHash) {
+      return toBase64Url(await sha256(fromBase64Url(publicKey))) === toBase64Url(this.hostKeyHash);
+    }
+    return (this.keyOf.get(from) ?? publicKey) === publicKey;
+  }
+
+  private signedText(from: string, to: string, seq: number, body: string): string {
+    return `watchparty/v1|${this.roomId}|${from}|${to}|${seq}|${body}`;
+  }
+
+  private cipher(iv: Bytes, from: string, to: string): AesGcmParams {
+    return { name: "AES-GCM", iv, additionalData: utf8(`${VERSION}|${this.roomId}|${from}|${to}`) };
+  }
+}

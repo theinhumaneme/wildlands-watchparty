@@ -19,11 +19,25 @@ export async function openRoom(browser: Browser, file: string, prepare?: (page: 
   const host = await openPage(browser, "host", prepare);
   const guest = await openPage(browser, "guest", prepare);
   const link = await openFilm(host, file);
-  await guest.goto(link);
-  await guest.getByRole("button", { name: "Join" }).click();
-  await expect(guest.getByRole("button", { name: "Play" })).toBeVisible({ timeout: 20_000 });
+  await askToJoin(guest, link, "Ana");
+  await letIn(host, "Ana");
+  await expectInRoom(guest);
   return { host, guest };
 }
+
+export async function askToJoin(page: Page, link: string, name: string): Promise<void> {
+  await page.goto(link);
+  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await page.getByRole("button", { name: "Join" }).click();
+}
+
+export const requestFrom = (host: Page, name: string) =>
+  host.getByRole("list", { name: "Requests to join" }).getByRole("listitem").filter({ hasText: name });
+
+export const letIn = (host: Page, name: string) => requestFrom(host, name).getByRole("button", { name: "Let in" }).click();
+
+export const expectInRoom = (guest: Page) =>
+  expect(guest.getByRole("button", { name: /^(Play|Pause)$/ })).toBeVisible({ timeout: 20_000 });
 
 /** Opens a page in its own browser profile, and prints any problems it reports. */
 export async function openPage(browser: Browser, name: string, prepare?: (page: Page) => Promise<unknown>): Promise<Page> {
@@ -39,10 +53,12 @@ export async function openPage(browser: Browser, name: string, prepare?: (page: 
 }
 
 /** Hosts a film and returns the link to its room. */
-export async function openFilm(page: Page, file: string): Promise<string> {
+export async function openFilm(page: Page, file: string, name = "Hana"): Promise<string> {
   await page.goto("/");
+  await expect(page.getByLabel("MP4 or MKV file")).toBeDisabled(); // Everyone needs a name, the host too
+  await page.getByRole("textbox", { name: "Your name" }).fill(name);
   await page.locator("input[type=file]").setInputFiles(fixture(file));
-  return (await page.getByRole("link").getAttribute("href", { timeout: 20_000 }))!;
+  return page.getByLabel("Link for your friends").inputValue({ timeout: 20_000 });
 }
 
 /** Waits until the video is advancing on this page. */
