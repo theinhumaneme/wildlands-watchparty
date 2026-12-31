@@ -1,11 +1,19 @@
 import { SAVED_ROOM_LIFETIME } from "../../shared/constants";
 import type { Bytes } from "../../shared/bytes";
 import type { ChatMessage, Film } from "../../shared/control";
+import type { SubtitleLine, SubtitleTrack, Tracks } from "../../shared/tracks";
 import { createSigningKeys } from "./keys";
 
 const DATABASE = "wildlands";
 const VERSION = 2;
 type StoreName = "guest-keys" | "host-rooms";
+
+/** What the host chose for everyone. */
+export interface SavedSettings extends Pick<Tracks, "hostAudio" | "hostSubtitles" | "hostTuning"> {
+  /** From the subtitle files that the host added. */
+  addedTracks: SubtitleTrack[];
+  addedLines: readonly SubtitleLine[];
+}
 
 /** Everything the host needs to carry on with a room after a refresh. */
 export interface SavedRoom {
@@ -20,6 +28,8 @@ export interface SavedRoom {
   position: number;
   approvedKeys: string[];
   chat?: readonly ChatMessage[];
+  /** Rooms saved by an older version of this page don't have it. */
+  settings?: SavedSettings;
   savedAt: number;
 }
 

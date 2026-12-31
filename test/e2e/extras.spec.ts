@@ -1,6 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openRoomWith, person, press } from "./people";
-import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openPage, seekTo, measureSync } from "./room";
+import {
+  fixture,
+  askToJoin,
+  currentTime,
+  expectInRoom,
+  expectPlaying,
+  letIn,
+  openPage,
+  seekTo,
+  measureSync,
+} from "./room";
 
 const TWO = "h264-two-audio-subs.mkv";
 const audio = (page: Page) => page.getByLabel("Audio", { exact: true });
@@ -161,6 +171,66 @@ test("subtitle delay, size and position follow the host until someone sets their
   await expectInRoom(late);
   await expect(shown(late)).toHaveText("Line at 40 s");
   await expect.poll(async () => (await look(late)).size / usual).toBeCloseTo(2, 1);
+});
+
+test("the host's tracks, settings and added subtitles are still there after a refresh", async ({ browser }) => {
+  const { host, guests, link } = await openRoomWith(browser, ["Ana", "Bo"], TWO);
+  const [ana, bo] = guests as [Page, Page];
+  await audio(host).selectOption({ label: "Japanese (AAC stereo)" });
+  await host.getByLabel("Add subtitles").setInputFiles({
+    name: "own.srt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("1\n00:00:00,000 --> 00:01:30,000\nFrom my own file\n"),
+  });
+  await openSettings(host, "Subtitle settings");
+  await setTo(host, "Size (%)", 150);
+  await setTo(host, "Delay (s)", 2);
+  await host.keyboard.press("Escape");
+  await openSettings(host, "Audio delay");
+  await setTo(host, "Delay (s)", 0.3);
+  await subtitles(bo).selectOption({ label: "English (SRT)" });
+  await seekTo(host, 43); // Two seconds late, Bo sees "Line at 40 s"
+  await expect(shown(bo)).toHaveText("Line at 40 s");
+
+  await host.reload();
+  await host.getByLabel("Pick the film again").setInputFiles(fixture(TWO));
+  await expect(person(host, "Ana")).toBeVisible({ timeout: 20_000 });
+  await expect(person(host, "Ana")).not.toContainText("loading");
+  const late = await openPage(browser, "late");
+  await askToJoin(late, link, "Lee");
+  await letIn(host, "Lee");
+  await expectInRoom(late);
+  await expect(audio(host).locator("option:checked")).toHaveText("Japanese (AAC stereo)");
+  await expect(subtitles(host).locator("option:checked")).toHaveText("own.srt");
+  await expect(subtitles(host)).toContainText("English (SRT)"); // The film's own are listed again too
+  for (const page of [host, ana, late]) {
+    await expect(shown(page)).toHaveText("From my own file");
+    await openSettings(page, "Subtitle settings");
+    const panel = page.getByRole("group", { name: "Subtitle settings" });
+    await expect(panel.getByLabel("Size (%)")).toHaveValue("150");
+    await expect(panel.getByLabel("Delay (s)")).toHaveValue("2");
+    await page.keyboard.press("Escape");
+  }
+  await expect(shown(bo)).toHaveText("Line at 40 s"); // Bo's own choice stays as well
+
+  await press(host, "Play");
+  await Promise.all([host, ana, late].map((page) => expectPlaying(page)));
+  const delays = await Promise.all([host, ana, late].map(soundDelay));
+  console.log(`sound after the refresh is ${delays.map((delay) => delay.toFixed(0)).join(", ")} ms late`);
+  for (const delay of delays) {
+    expect(Math.abs(delay - 300)).toBeLessThan(100);
+  }
+  await expectPitch(bo, LOW); // Still the host's choice of audio
+
+  // Another film keeps only how subtitles look, also after a second refresh
+  await host.getByLabel("Change film").setInputFiles(fixture("h264-aac.mkv"));
+  await expect(ana.getByText("h264-aac.mkv")).toBeVisible();
+  await host.reload();
+  await host.getByLabel("Pick the film again").setInputFiles(fixture("h264-aac.mkv"));
+  await expect(audio(host)).toBeVisible({ timeout: 20_000 });
+  await expect(subtitles(host)).not.toContainText("own.srt");
+  await openSettings(host, "Audio delay");
+  await expect(host.getByRole("group", { name: "Audio delay" }).getByLabel("Delay (s)")).toHaveValue("0");
 });
 
 /** How far the beeps are behind the flashes, in milliseconds. They're at the same time in the film. */

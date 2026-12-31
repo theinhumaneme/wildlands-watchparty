@@ -96,7 +96,7 @@ has let them in. The relay passes on encrypted data that it can't read.
   Video Extensions. The app tests this before the film starts, and the host sees who can't watch. Firefox can play most
   HEVC films only from the beginning, without moving through them.
 - **Subtitles that are pictures (PGS, VobSub) can't be shown**, and neither can text subtitles inside an MP4. Add an SRT,
-  WebVTT or ASS file instead. It's shown as plain text and has to be added again after the host refreshes.
+  WebVTT or ASS file instead. It's shown as plain text.
 - **Cloudflare can see** IP addresses, when people connect, and how much data goes through the relay.
 - **On a direct connection, the host and each guest can find out each other's IP address.** The app doesn't show them.
 - **Guests can record or save what they watch.** Nothing can prevent that.

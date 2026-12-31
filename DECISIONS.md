@@ -77,13 +77,15 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 - **Choices are reset when the host changes films**, because track numbers mean something else in another film.
 - **Sound delay, and subtitle delay, size and position**, were asked for by the owner, though the spec only has a personal
   subtitle delay. The host's values go to everyone, and each person can replace them one by one. Delays go back to zero
-  with another film. After a refresh the host's settings and track choices start afresh.
+  with another film. The size and position stay.
 - **A sound delay changes the times of the audio, without converting it.** Late sound leaves a gap at the start of the
   film, and Chrome closed that gap by playing copied AAC seconds too early. Silent AAC frames of our own now fill it
   (`src/media/silence.ts`). `ffmpeg` decodes them to exact silence for all seven channel layouts. For copied audio in
   other formats the sound is converted instead, until playback next starts from beyond the delay.
 - **iPhones' own fullscreen player** gets the delay and position of subtitles, but not their size.
-- **Added subtitle files aren't kept after the host refreshes.** Text subtitles inside an MP4 aren't read or listed.
+- **The host's track choices, settings and added subtitles are saved with the room** in the host's browser, so they're
+  still there after a refresh. Picking another file instead keeps only the size and position of subtitles.
+- **Text subtitles inside an MP4** aren't read or listed.
 - **Everyone's stats go to everyone**, without addresses. The film channel was limited to 1 and 2 Mbps in a test, and the
   stats showed 0.9–1.1 and 2.0–2.1. Chrome's own throttling doesn't affect WebRTC, so the test slows the host's sending.
 

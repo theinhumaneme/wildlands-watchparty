@@ -4,7 +4,15 @@ import { FILM_LOW_WATER, SAVE_INTERVAL, STATS_INTERVAL } from "../../shared/cons
 import { isToHost, type Film, type Notice, type Person, type Stats, type ToGuest } from "../../shared/control";
 import { isFromGuest, type FromHost } from "../../shared/entry";
 import { HOST_ID } from "../../shared/signaling";
-import { inBatches, NO_DELAYS, tuned, USUAL_TUNING, type SubtitleLine, type Tracks } from "../../shared/tracks";
+import {
+  inBatches,
+  NO_DELAYS,
+  tuned,
+  USUAL_TUNING,
+  type SubtitleLine,
+  type Tracks,
+  type Tuning,
+} from "../../shared/tracks";
 import { parseJson } from "../../shared/validate";
 import { createSigningKeys, deriveSignalingKey, formatFragment, hashPublicKey } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
@@ -61,7 +69,8 @@ export async function hostRoom(
       onError: (error) => onStatus({ message: error.message, error: true }),
     });
   let player = playerFor(file);
-  await player.check();
+  const settings = isSameFilm ? saved.settings : undefined;
+  await player.check(settings?.hostAudio);
   await testVideo(player.videoKind);
 
   const roomId = saved?.roomId ?? randomId(16);
@@ -87,7 +96,10 @@ export async function hostRoom(
       const { position } = room;
       const { approvedKeys } = lobby;
       const saved = { roomId, roomSecret, keys, token, name, film, position, approvedKeys, chat: chat.messages };
-      saveRoom({ ...saved, savedAt: Date.now() }).catch((error: unknown) =>
+      const { hostAudio, hostSubtitles, hostTuning } = tracks;
+      const addedTracks = tracks.subtitles.filter(({ id }) => id >= FIRST_ADDED_TRACK);
+      const settings = { hostAudio, hostSubtitles, hostTuning, addedTracks, addedLines };
+      saveRoom({ ...saved, settings, savedAt: Date.now() }).catch((error: unknown) =>
         console.warn("[host] this browser won't save the room", error),
       );
     }
@@ -103,7 +115,22 @@ export async function hostRoom(
     }
   };
 
-  let tracks: Tracks = { audio: [], subtitles: [], hostAudio: null, hostSubtitles: null, hostTuning: USUAL_TUNING };
+  /** The tracks before anything is known about a film. Only how subtitles look carries over from the last one. */
+  const newTracks = (hostTuning: Tuning): Tracks => ({
+    audio: [],
+    subtitles: [],
+    hostAudio: null,
+    hostSubtitles: null,
+    hostTuning: { ...hostTuning, ...NO_DELAYS },
+  });
+  let tracks = newTracks(saved?.settings?.hostTuning ?? USUAL_TUNING);
+  let addedLines: readonly SubtitleLine[] = [];
+  if (settings) {
+    const { hostAudio, hostSubtitles, hostTuning, addedTracks } = settings;
+    tracks = { ...tracks, hostAudio, hostSubtitles, hostTuning, subtitles: addedTracks };
+    addedLines = settings.addedLines;
+    player.setAudioDelay(hostTuning.audioDelay);
+  }
   let lines = new SubtitleLines();
   let scanned = 0;
   let stopScan = () => {};
@@ -112,6 +139,7 @@ export async function hostRoom(
     tracks = { ...tracks, ...change };
     onStatus({ tracks, audioPlaying: player.audioTrack, convertedAudio: player.convertedAudio });
     sendToAll({ t: "tracks", film: film.filmId, tracks });
+    save();
   };
   const addLines = (found: SubtitleLine[], progress: number) => {
     lines.add(found);
@@ -125,14 +153,14 @@ export async function hostRoom(
   const readTracks = async () => {
     stopScan();
     lines = new SubtitleLines();
+    lines.add(addedLines);
     scanned = 0;
     const { filmId } = film;
     const audio = await player.audioTracks();
     if (filmId !== film.filmId || isOver) {
       return;
     }
-    const hostTuning = { ...tracks.hostTuning, ...NO_DELAYS };
-    setTracks({ audio, subtitles: [], hostAudio: player.audioTrack, hostSubtitles: null, hostTuning });
+    setTracks({ audio, hostAudio: player.audioTrack });
     stopScan = scanSubtitles(
       file,
       room.position,
@@ -151,10 +179,9 @@ export async function hostRoom(
       return;
     }
     const id = Math.max(FIRST_ADDED_TRACK, ...tracks.subtitles.map(({ id }) => id + 1));
-    addLines(
-      found.map((line) => ({ ...line, track: id })),
-      scanned,
-    );
+    const own = found.map((line) => ({ ...line, track: id }));
+    addedLines = [...addedLines, ...own];
+    addLines(own, scanned);
     setTracks({
       subtitles: [...tracks.subtitles, { id, label: added.name.slice(0, 300), isSupported: true }],
       hostSubtitles: id,
@@ -370,6 +397,8 @@ export async function hostRoom(
     const nextFilm = filmOf(file);
     room.changeFilm(nextFilm.filmId, player.duration);
     film = nextFilm;
+    tracks = newTracks(tracks.hostTuning);
+    addedLines = [];
     sendToAll({ t: "film", film, state: room.state });
     showFilm();
     showMembers();
