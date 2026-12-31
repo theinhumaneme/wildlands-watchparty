@@ -72,11 +72,24 @@ interface TrackSelectProps {
 }
 
 function TrackSelect({ label, tracks, value, hostValue, canBeOff = false, onChange, children }: TrackSelectProps) {
-  const hostLabel = tracks.find(({ id }) => id === hostValue)?.label ?? "Off";
   const id = useId();
+  const options = (
+    <>
+      {canBeOff && <option value="null">Off</option>}
+      {tracks.map(({ id, label, isSupported = true }) => (
+        <option key={id} value={id} disabled={!isSupported}>
+          {label}
+          {!isSupported && " – not supported"}
+        </option>
+      ))}
+    </>
+  );
   return (
     <div className="track">
-      <label htmlFor={id}>{label}</label>{" "}
+      <span className="track-name">
+        <label htmlFor={id}>{label}</label>
+        {hostValue !== undefined && value === "host" && <span className="role">Host's pick</span>}
+      </span>{" "}
       <select
         id={id}
         value={String(value)}
@@ -84,14 +97,16 @@ function TrackSelect({ label, tracks, value, hostValue, canBeOff = false, onChan
           onChange(target.value === "host" ? "host" : target.value === "null" ? null : Number(target.value))
         }
       >
-        {hostValue !== undefined && <option value="host">{hostLabel} – host's choice</option>}
-        {canBeOff && <option value="null">Off</option>}
-        {tracks.map(({ id, label, isSupported = true }) => (
-          <option key={id} value={id} disabled={!isSupported}>
-            {label}
-            {!isSupported && " – not supported"}
-          </option>
-        ))}
+        {hostValue === undefined ? (
+          options
+        ) : (
+          <>
+            <optgroup label="Host's pick">
+              <option value="host">{tracks.find(({ id }) => id === hostValue)?.label ?? "Off"}</option>
+            </optgroup>
+            <optgroup label="Only for you">{options}</optgroup>
+          </>
+        )}
       </select>
       {children}
     </div>

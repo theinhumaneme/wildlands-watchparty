@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type UIEvent } from "react";
 import { CHAT_MAX } from "../../shared/constants";
 import type { ChatMessage } from "../../shared/control";
 import type { Status } from "../net/status";
@@ -31,10 +31,26 @@ export function Chat({
   }
   const unseen = messages.length - 1 - messages.findLastIndex(({ id }) => id === lastSeen);
 
+  /** Whether the newest message is in view. Someone reading older ones isn't pulled away from them. */
+  const isAtEnd = useRef(true);
+  const [isBehind, setIsBehind] = useState(false);
+  const toEnd = () => {
+    list.current?.scrollTo(0, list.current.scrollHeight);
+  };
   useEffect(() => {
-    const { current } = list;
-    current?.scrollTo(0, current.scrollHeight);
-  }, [messages, fold.isOpen]);
+    if (isAtEnd.current) {
+      toEnd();
+    } else {
+      setIsBehind(true);
+    }
+  }, [messages]);
+  useEffect(toEnd, [fold.isOpen]);
+  const onScroll = ({ currentTarget: { scrollHeight, scrollTop, clientHeight } }: UIEvent) => {
+    isAtEnd.current = scrollHeight - scrollTop - clientHeight < 40;
+    if (isAtEnd.current) {
+      setIsBehind(false);
+    }
+  };
 
   const send = () => {
     const cleaned = cleanChat(text);
@@ -44,6 +60,7 @@ export function Chat({
     const isAllowed = limit.allows("me");
     setIsTooFast(!isAllowed);
     if (isAllowed) {
+      isAtEnd.current = true;
       say(cleaned);
       setText("");
     }
@@ -54,7 +71,15 @@ export function Chat({
       <h2 id="chat">
         <Fold {...fold}>Chat {unseen > 0 && <em>{unseen} new</em>}</Fold>
       </h2>
-      <ol className="chat" hidden={!fold.isOpen} ref={list} role="log" aria-labelledby="chat" tabIndex={0}>
+      <ol
+        className="chat"
+        hidden={!fold.isOpen}
+        ref={list}
+        role="log"
+        aria-labelledby="chat"
+        tabIndex={0}
+        onScroll={onScroll}
+      >
         {messages.length === 0 && <li className="hush">Nobody has said anything yet. Go first?</li>}
         {messages.map(({ id, name, text, at }) => (
           <li key={id}>
@@ -78,6 +103,11 @@ export function Chat({
           send();
         }}
       >
+        {isBehind && (
+          <button type="button" className="newer" onClick={toEnd}>
+            New messages
+          </button>
+        )}
         <label htmlFor="message" className="hidden-label">
           Message
         </label>

@@ -74,6 +74,11 @@ h1::before {
   gap: 0.5rem;
   max-width: calc(100% - 20rem); /* What the title leaves */
 }
+.your-role .face {
+  display: none;
+  width: 1.75rem;
+  height: 1.75rem;
+}
 .your-role bdi {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -272,13 +277,13 @@ input[type="range"]::-moz-range-thumb {
     url("/pines-right.webp") right bottom / auto min(88%, 78vw) no-repeat;
 }
 /* The people and the chat are under the stage on a phone, and next to it where there's room */
-@media (max-width: 63.99rem) {
+@media not ((min-width: 80rem) or ((min-width: 64rem) and (min-aspect-ratio: 7/4))) {
   .room:has(.stage)::before,
   .room:has(.stage)::after {
     content: none;
   }
 }
-@media (min-width: 64rem) {
+@media (min-width: 80rem), (min-width: 64rem) and (min-aspect-ratio: 7/4) {
   .stage::before,
   .stage::after {
     content: none;
@@ -371,8 +376,8 @@ input[type="range"]::-moz-range-thumb {
 }
 .name-bar .main:disabled {
   opacity: 1;
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-  color: #f7dcb9;
+  background: color-mix(in srgb, var(--accent) 48%, #3a1d2c);
+  color: #fff1dc;
 }
 /* An invitation is a ticket: paper with a bite out of both sides, and a stub to tear off */
 .ticket,
@@ -411,21 +416,32 @@ input[type="range"]::-moz-range-thumb {
   background: #3a183024;
   color: #6b4456;
 }
+.dusk > .from-phone {
+  max-width: 23rem;
+  margin-top: 0.75rem;
+  padding: 0.625rem 1rem;
+  border-radius: 1rem;
+  background: #1b0f22e6;
+  color: #dfccd2;
+  font-size: 1rem;
+}
 .last-room {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
   margin-top: 0.75rem;
   padding: 0 0.625rem;
   border-radius: 1rem;
   background: #1b0f22e6;
   color: #dfccd2;
+  text-wrap: balance;
 }
 .last-room button {
-  padding-inline: 0.375rem;
+  padding-inline: 0.25rem;
   background: none;
   color: var(--text);
+}
+@media (max-width: 24rem) {
+  .last-room button {
+    min-height: 2.125rem; /* It takes two lines there */
+  }
 }
 .last-room button:first-child {
   color: var(--accent);
@@ -636,6 +652,14 @@ input[type="range"]::-moz-range-thumb {
     0 0 0 1px #ffffff24,
     0 -1rem 6rem #140d1bcc;
 }
+@media (max-width: 40rem) {
+  .tour img {
+    height: 24rem;
+    object-fit: cover;
+    object-position: top;
+    mask: linear-gradient(#000 75%, #0000);
+  }
+}
 .tour ol {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
@@ -736,12 +760,28 @@ dl + p {
   margin-bottom: 1rem;
 }
 /* Before there's a film to see, what's happening is all there is to see */
-main:has(.player-area[hidden]):not(:has(.dusk, .side)) .status:not(:empty) {
+main:has(.player-area[hidden]):not(:has(.dusk, .side)) > .status:not(:empty) {
   max-width: 40rem;
   margin: 16vh auto 1.5rem;
   font: clamp(1.75rem, 4vw, 2.75rem)/1.15 var(--poster);
   text-align: center;
   text-wrap: balance;
+}
+/* Embers that glow one after the other */
+.waiting:not(:empty)::after {
+  content: "";
+  display: block;
+  width: 3rem;
+  height: 0.5rem;
+  margin: 1.25rem auto 0;
+  background: radial-gradient(circle closest-side, var(--accent) 50%, var(--ember) 80%, #0000) 0 / 1rem 0.5rem;
+  mask: linear-gradient(90deg, #0004 40%, #000 50%, #0004 60%) 100% / 300%;
+  animation: embers 2.4s linear infinite;
+}
+@keyframes embers {
+  to {
+    mask-position: 0;
+  }
 }
 .ask {
   display: flex;
@@ -862,8 +902,8 @@ main:has(.player-area[hidden]):not(:has(.dusk, .side)) .status:not(:empty) {
   text-wrap: balance;
   overflow-wrap: anywhere;
 }
-.stage .requests:empty {
-  display: none;
+.stage .door {
+  margin: 0;
 }
 .pick {
   display: grid;
@@ -890,6 +930,15 @@ main:has(.player-area[hidden]):not(:has(.dusk, .side)) .status:not(:empty) {
   height: 1.5rem;
   margin: 0;
   color: var(--ember);
+}
+.cloth .status:not(:empty) {
+  margin: 0;
+  color: var(--ink);
+  text-wrap: balance;
+}
+.cloth .status.error {
+  color: #9c2424;
+  font-weight: 600;
 }
 .stage .drop:hover strong,
 .over .drop strong {
@@ -1046,23 +1095,70 @@ video {
   }
 }
 /* Someone at the door */
+.door:has(.card) {
+  display: grid;
+  justify-items: center;
+  margin-top: 0.75rem;
+}
+.requests {
+  display: grid;
+  grid-template-columns: minmax(0, auto);
+  gap: 0.375rem;
+  max-width: 100%;
+  max-height: 13.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none; /* The last ticket is cut off, which says the same */
+}
 .requests .card {
-  padding: 0.625rem 1.25rem;
+  flex-wrap: nowrap;
+  width: auto;
+  margin: 0;
+  padding: 0.5rem 1.125rem;
   font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
 }
 .requests .card span {
+  flex: 1;
   padding-right: 0.75rem;
   border-right: 2px dashed #3a183066;
   margin-right: 0.25rem;
+}
+.requests bdi {
+  display: block;
+  max-width: 13rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.requests button {
+  flex: none;
+  padding-inline: 0.75rem;
+}
+/* The others in line, under the first ticket */
+.more.fold {
+  z-index: -1;
+  min-height: 2.25rem;
+  margin: -0.375rem 0 0;
+  padding: 0.375rem 1.25rem 0;
+  border-radius: 0 0 0.75rem 0.75rem;
+  background: #d9b98d;
+  color: var(--ink);
+  font-size: 0.875rem;
+  pointer-events: auto;
+}
+.more.more:hover {
+  background: #e6c89d;
+}
+.more.fold::after {
+  border-color: var(--ink);
 }
 .requests button:not(.main) {
   background: #3a18301f;
 }
 .requests button:not(.main):hover {
   background: #3a183033;
-}
-.stage .requests .card {
-  margin-inline: auto;
 }
 .card span,
 .people span {
@@ -1102,6 +1198,12 @@ video {
   align-items: center;
   gap: 0.5rem;
   max-width: 100%;
+}
+.track-name {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
 }
 .tracks p {
   flex-basis: 100%;
@@ -1204,8 +1306,11 @@ video {
 .tracks[popover] .track {
   width: 100%;
 }
-.tracks[popover] .track > label {
-  width: 4.5rem;
+.tracks[popover] .track-name {
+  flex-direction: column;
+  align-items: start;
+  gap: 0;
+  width: 5.5rem;
 }
 .tracks[popover] .tuning > .panel {
   position-area: top span-left;
@@ -1223,13 +1328,13 @@ video {
 .player:fullscreen:not(.idle) .subtitles {
   --lowest: 7rem;
 }
-.player:fullscreen.idle .controls {
+.player:fullscreen.idle:not(:has(.controls :focus-visible, :popover-open)) .controls {
   opacity: 0;
 }
 .player:fullscreen.idle {
   cursor: none;
 }
-@media (min-width: 48rem) {
+@media (min-width: 48rem), (min-width: 35rem) and (max-height: 30rem) and (orientation: landscape) {
   .player:not(:fullscreen) .controls {
     position: absolute;
     inset: auto 0 0;
@@ -1246,6 +1351,48 @@ video {
   .player.idle .picture {
     cursor: none;
   }
+  .player .door:has(.card) {
+    position: absolute;
+    z-index: 2;
+    top: 0.75rem;
+    right: 0.75rem;
+    margin: 0;
+  }
+  .player .over-film {
+    justify-items: start; /* The other side is for the door */
+  }
+}
+.player:fullscreen .door:has(.card) {
+  position: absolute;
+  z-index: 2;
+  top: 4.75rem; /* Below what the film waits for */
+  right: 0.75rem;
+  margin: 0;
+}
+@media (min-width: 48rem) {
+  .player:fullscreen .door:has(.card) {
+    top: 0.75rem;
+  }
+}
+/* A phone on its side is for the film */
+@media (min-width: 35rem) and (max-height: 30rem) and (orientation: landscape) {
+  main {
+    padding-top: 0.375rem;
+  }
+  h1 {
+    margin-bottom: 0.375rem;
+    font-size: 1rem;
+  }
+  .your-role {
+    top: 0.375rem;
+    font-size: 0.875rem;
+  }
+  .player:not(:fullscreen) video {
+    max-height: calc(100dvh - 3rem);
+  }
+  .player:not(:fullscreen) .controls {
+    padding-top: 2.5rem;
+  }
 }
 @media (max-width: 36rem) {
   .volume input {
@@ -1258,7 +1405,14 @@ video {
     line-height: 1.7;
   }
   .your-role {
-    max-width: calc(100% - 15.75rem);
+    max-width: none;
+  }
+  /* There's no room for a name, and it's in the list of people */
+  .your-role .face {
+    display: grid;
+  }
+  .your-role bdi {
+    display: none;
   }
   .controls {
     padding-inline: 0.25rem;
@@ -1279,17 +1433,26 @@ video {
   .track {
     flex: 1 0 100%;
   }
-  .track > label {
-    width: 4.5rem;
+  .track-name {
+    flex-direction: column;
+    align-items: start;
+    gap: 0;
+    width: 4.75rem;
+  }
+  .track-name .role {
+    padding: 0;
+    background: none;
+    color: var(--accent);
   }
   .tracks select {
+    padding-inline: 0.75rem 0.25rem;
     flex: 1;
     max-width: none;
   }
 }
 /* The smallest phones have no space for everything */
 @media (max-width: 22rem) {
-  .your-role bdi,
+  .your-role .face,
   .time span,
   .ticket::before {
     display: none;
@@ -1297,8 +1460,19 @@ video {
   .name-bar .main {
     padding-inline: 1rem;
   }
+  .requests .card {
+    gap: 0.375rem;
+    font-size: 0.9375rem;
+    padding-inline: 0.875rem;
+  }
+  .requests .card span {
+    padding-right: 0.375rem;
+  }
+  .requests button {
+    padding-inline: 0.5rem;
+  }
 }
-/* The lights go down while the film plays, until someone moves */
+/* The lights go down while the film plays, and quickly come back wherever someone points */
 h1,
 .your-role,
 .tracks,
@@ -1307,16 +1481,18 @@ h1,
 .stats,
 .side {
   transition:
-    opacity 1.2s,
-    background 1.2s,
-    border-color 1.2s;
+    opacity 0.3s,
+    background 0.3s,
+    border-color 0.3s;
 }
 @media (min-width: 64rem) {
   main:has(.player.idle) {
-    :is(h1, .your-role, .tracks, .notice, .settings, .stats):not(:has(:focus-visible)) {
+    :is(h1, .your-role, .tracks, .notice, .settings, .stats):not(:hover, :has(:focus-visible, :popover-open)) {
       opacity: 0.5;
+      transition-duration: 1.2s;
     }
-    .side:not(:has(:focus-visible)) {
+    .side:not(:hover, :has(:focus-visible)) {
+      transition-duration: 1.2s;
       border-color: #0000;
       background: none;
       opacity: 0.8;
@@ -1462,14 +1638,28 @@ ol {
   min-height: 0;
 }
 .talk form {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
+.newer {
+  position: absolute;
+  bottom: calc(100% + 1.25rem);
+  left: 50%;
+  min-height: 2.25rem;
+  border-radius: 2rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 0.875rem;
+  translate: -50%;
+}
+.newer.newer:hover {
+  background: color-mix(in srgb, var(--accent), white 22%);
+}
 .chat {
-  flex: 1 1 14rem;
-  min-height: 9rem;
-  max-height: 22rem;
+  flex: none;
+  height: clamp(9rem, 28svh, 16rem); /* Also while it's empty, or the first message would push the field away */
   margin-bottom: 0.75rem;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1488,9 +1678,13 @@ ol {
   padding-top: 0.25rem;
   color: var(--quiet);
 }
-.chat:has(.hush) {
-  flex-basis: auto;
-  min-height: 0;
+/* On a tablet they're next to each other below the film, so that the chat is in reach */
+@media (min-width: 48rem) {
+  .side:has(.fold) {
+    display: grid;
+    grid-template-columns: minmax(18rem, 2fr) 3fr;
+    gap: 2rem;
+  }
 }
 /* On a phone the people and the chat can be folded away */
 .fold {
@@ -1517,8 +1711,8 @@ h2:has(.fold) {
   transition: rotate var(--quick);
 }
 .fold[aria-expanded="false"]::after {
-  translate: 0 0.125rem;
-  rotate: 225deg;
+  translate: -0.125rem 0;
+  rotate: -45deg;
 }
 .fold em {
   color: var(--accent);
@@ -1529,9 +1723,10 @@ h2:has(.fold) {
   color: var(--quiet);
   font-size: 0.8125rem;
 }
-@media (min-width: 64rem) {
+/* The film would get smaller on a wider screen if they were next to it any earlier. Fold.tsx has the same rule. */
+@media (min-width: 80rem), (min-width: 64rem) and (min-aspect-ratio: 7/4) {
   .room:has(.side) {
-    grid-template-columns: 1fr 23rem;
+    grid-template-columns: 1fr clamp(18rem, 25vw, 23rem);
   }
   .side {
     min-height: 27rem;
@@ -1540,7 +1735,7 @@ h2:has(.fold) {
     min-height: max(34rem, 100svh - 9.5rem);
   }
   /* Out of the way, or the sheet would move for it */
-  main:has(.stage) .status:not(:empty) {
+  main:has(.stage) > .status:not(:empty) {
     position: fixed;
     z-index: 3;
     bottom: 1.25rem;
@@ -1557,10 +1752,9 @@ h2:has(.fold) {
     align-self: start;
     min-height: min(34rem, 100svh - 9.5rem);
   }
-  .chat,
-  .chat:has(.hush) {
-    flex-basis: 0;
-    max-height: none;
+  .chat {
+    flex: 1 1 0;
+    min-height: 9rem;
   }
 }
 .stats {
@@ -1601,6 +1795,37 @@ h2:has(.fold) {
   padding: 0.375rem 1.5rem 0.375rem 0;
   text-align: left;
   white-space: nowrap;
+}
+@media (max-width: 47.99rem) {
+  .stats thead {
+    display: none;
+  }
+  .stats :is(table, tbody, tr, th, td) {
+    display: block;
+    padding: 0;
+  }
+  .stats tr {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 0;
+    border-top: 1px solid var(--line);
+  }
+  .stats tr > th {
+    grid-column: 1 / -1;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .stats td {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .stats td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--quiet);
+    font-size: 0.8125rem;
+  }
 }
 .stats thead,
 .stats p {
