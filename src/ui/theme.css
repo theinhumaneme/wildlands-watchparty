@@ -226,50 +226,331 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* Pages without a film */
-body:not(:has(.player-area:not([hidden]))) {
+body:not(:has(.player-area:not([hidden]), .dusk)) {
   background:
     radial-gradient(circle at 68% 42%, color-mix(in srgb, var(--page), transparent 45%), var(--page) 62%),
     url("/contours.svg") center / cover;
   background-attachment: fixed;
 }
-.welcome {
-  display: grid;
-  gap: 2rem 4rem;
+/* The first page and invitations, in front of mountains at dusk */
+.dusk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  max-width: 76rem;
-  margin: clamp(1rem, 9vh, 7rem) auto 0;
+  min-height: calc(max(100svh, 40rem) - 3.75rem);
+  padding-top: clamp(1.5rem, 9vh, 7rem);
+  text-align: center;
 }
-.welcome header h2 {
-  margin: 0 0 1rem;
-  font-size: clamp(2.25rem, 5vw, 4.25rem);
-  font-weight: 700;
-  line-height: 1.02;
-  letter-spacing: -0.04em;
+.dusk::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -3.75rem auto 0 50%; /* From behind the header down to the camp */
+  width: 100vw;
+  background: url("/dusk.webp") center bottom / cover;
+  translate: -50%;
+}
+.dusk h2 {
+  max-width: 16ch;
+  margin: 0 0 1.25rem;
+  font-size: clamp(2.875rem, 7.4vw, 6.5rem);
+  font-weight: 650;
+  line-height: 0.98;
+  letter-spacing: -0.042em;
   text-wrap: balance;
   overflow-wrap: normal;
 }
-.welcome header p {
-  max-width: 28rem;
-  color: var(--quiet);
+.dusk > p {
+  max-width: 36rem;
+  color: #dfe5dc;
+  font-size: clamp(1.0625rem, 1.5vw, 1.25rem);
+  text-wrap: balance;
+  text-shadow: 0 0 1.5rem var(--page);
+}
+.invitation h2 {
+  font-size: clamp(2.5rem, 6vw, 5.25rem);
+}
+.name-bar {
+  display: flex;
+  gap: 0.375rem;
+  width: min(100%, 29rem);
+  margin-top: clamp(1.5rem, 4vh, 2.5rem);
+  padding: 0.375rem;
+  border: 1px solid #ffffff2e;
+  border-radius: 1.25rem;
+  background: #0b100ed9;
+  box-shadow: 0 1rem 3rem #0007;
+  backdrop-filter: blur(1rem);
+}
+.name-bar .field {
+  flex: 1;
+}
+/* The field says the same itself until something is typed */
+.name-bar label {
+  position: absolute;
+  clip-path: inset(50%);
+}
+.name-bar .field input#name {
+  min-height: 3.25rem;
+  border-color: transparent;
+  background: none;
   font-size: 1.125rem;
 }
-.panels {
-  display: grid;
-  gap: 1rem;
-  min-width: 0;
+.name-bar ::placeholder {
+  color: #b6c1ba;
+  opacity: 1;
 }
-.panels .panel,
-.join,
-.stop .panel {
-  box-shadow: 0 1.5rem 4rem #0009;
+.name-bar .main {
+  flex: none;
+  min-height: 3.25rem;
+  padding-inline: 1.375rem;
+  border-radius: 0.9375rem;
+  font-weight: 650;
 }
-.panels .panel > p {
-  margin-bottom: 1rem;
+.name-bar .main:disabled {
+  opacity: 1;
+  background: #ffffff1c;
+  color: #c3ccc6;
 }
-@media (min-width: 60rem) {
-  .welcome {
-    grid-template-columns: 1fr 28rem;
+.last-room {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  margin-top: 0.75rem;
+  padding: 0 0.625rem;
+  border-radius: 1rem;
+  background: #0b100ed9;
+  color: #c9d2cb;
+}
+.last-room button {
+  padding-inline: 0.375rem;
+  background: none;
+  color: var(--text);
+}
+.last-room button:first-child {
+  color: var(--accent);
+}
+.last-room button:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.campfire {
+  flex: none;
+  width: min(100%, 40rem);
+  margin-top: auto;
+  padding-top: 1.5rem;
+  overflow: visible;
+}
+.campfire .firelight {
+  opacity: 0.55;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: opacity 0.6s;
+  animation: glimmer 2.3s ease-in-out infinite alternate;
+}
+.campfire .clothes {
+  fill: color-mix(in oklab, currentcolor 62%, #3a1d0c);
+}
+.campfire .trousers {
+  fill: #33241c;
+}
+.campfire .skin,
+.campfire .hand {
+  fill: var(--skin);
+}
+.campfire .hair {
+  fill: var(--hair);
+}
+.campfire .wool {
+  fill: color-mix(in oklab, currentcolor 80%, #fff);
+}
+.campfire .edge {
+  fill: color-mix(in oklab, currentcolor 45%, #ffb25e);
+}
+.campfire .dark {
+  fill: color-mix(in oklab, currentcolor 9%, #0d1210);
+}
+.campfire .face,
+.campfire .sleeve,
+.campfire .stick,
+.campfire .log {
+  fill: none;
+  stroke: #2a1710;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.campfire .sleeve {
+  stroke: color-mix(in oklab, currentcolor 52%, #2c1608);
+  stroke-width: 9;
+}
+.campfire .stick {
+  stroke: #6b4a2e;
+}
+.campfire .log {
+  stroke: #4a2f1e;
+  stroke-width: 9;
+}
+.campfire .marshmallow {
+  fill: #fff3dc;
+}
+.friend {
+  animation: sway 3.4s var(--wait) ease-in-out infinite alternate;
+}
+.friend .head {
+  transform-origin: 0 -48px;
+  animation: nod 4.3s var(--wait) ease-in-out infinite alternate;
+}
+.friend .arm {
+  transition: transform 0.45s cubic-bezier(0.3, 1.6, 0.6, 1);
+}
+.flame {
+  transform: scale(0.8);
+  transition: transform 0.6s cubic-bezier(0.3, 1.6, 0.6, 1);
+}
+.flame path {
+  animation: flicker 1.1s ease-in-out infinite alternate;
+}
+.flame path + path {
+  animation-duration: 0.8s;
+}
+.spark {
+  fill: #ffc66e;
+  opacity: 0;
+}
+/* A name is filled in: the fire flares up and everyone cheers */
+.dusk:has(.main:enabled) {
+  .flame {
+    transform: scale(1.75);
   }
+  .firelight {
+    opacity: 1;
+  }
+  .arm {
+    transform: rotate(-152deg);
+  }
+  .friend {
+    animation: cheer 0.46s var(--wait) ease-in-out infinite alternate;
+  }
+  .spark {
+    animation: rise 2.4s var(--wait) linear infinite;
+  }
+}
+@keyframes flicker {
+  40% {
+    transform: scale(0.94, 1.07) skewX(2deg);
+  }
+  70% {
+    transform: scale(1.04, 0.95) skewX(-2deg);
+  }
+  100% {
+    transform: scale(0.97, 1.04);
+  }
+}
+@keyframes glimmer {
+  30% {
+    transform: scale(1.04);
+  }
+  60% {
+    transform: scale(0.96);
+  }
+  100% {
+    transform: scale(1.02);
+  }
+}
+@keyframes sway {
+  from {
+    transform: rotate(-1.6deg);
+  }
+  to {
+    transform: rotate(1.6deg);
+  }
+}
+@keyframes nod {
+  0%,
+  40% {
+    transform: rotate(-7deg);
+  }
+  60%,
+  100% {
+    transform: rotate(7deg);
+  }
+}
+@keyframes cheer {
+  from {
+    transform: translateY(1px) rotate(-2deg);
+  }
+  to {
+    transform: translateY(-6px) rotate(2deg);
+  }
+}
+@keyframes rise {
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(var(--drift), -120px);
+    opacity: 0;
+  }
+}
+.tour {
+  max-width: 72rem;
+  margin: 3rem auto;
+}
+.tour img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--round);
+  box-shadow:
+    0 0 0 1px #ffffff24,
+    0 -1rem 6rem #0b100ecc;
+}
+.tour ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1.5rem 3rem;
+  margin: 2.5rem 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+.tour li {
+  counter-increment: step;
+}
+.tour h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1.25rem;
+  letter-spacing: -0.02em;
+}
+.tour h3::before {
+  content: counter(step);
+  margin-right: 0.5em;
+  color: var(--accent);
+}
+.tour > .quiet {
+  margin-top: 1.25rem;
+}
+.tour li p {
+  max-width: 24rem;
+  color: var(--quiet);
+}
+footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 1.5rem 0 0.5rem;
+  border-top: 1px solid var(--line);
+  color: var(--quiet);
+}
+footer a {
+  color: var(--accent);
+  text-underline-offset: 0.25em;
 }
 .drop {
   display: grid;
@@ -312,19 +593,12 @@ dd {
 dl + p {
   margin-top: 0.75rem;
 }
-.join,
 .stop {
   max-width: 30rem;
   margin: 14vh auto 1rem;
 }
-.join h2 {
-  font-size: 1.625rem;
-  line-height: 1.15;
-  letter-spacing: -0.03em;
-}
-.join p {
-  margin-bottom: 1.25rem;
-  color: var(--quiet);
+.stop .panel {
+  box-shadow: 0 1.5rem 4rem #0009;
 }
 .stop {
   display: grid;
@@ -335,7 +609,7 @@ dl + p {
   margin-bottom: 1rem;
 }
 /* Before there's a film to see, what's happening is all there is to see */
-main:has(.player-area[hidden]):not(:has(.welcome, .join, .side)) .status:not(:empty) {
+main:has(.player-area[hidden]):not(:has(.dusk, .side)) .status:not(:empty) {
   max-width: 34rem;
   margin: 24vh auto 1rem;
   font-size: 1.375rem;
@@ -946,5 +1220,6 @@ ol {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }

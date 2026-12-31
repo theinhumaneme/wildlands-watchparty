@@ -151,7 +151,8 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
   touchscreen the first tap only brings them back.
 - **Fullscreen shows only the film.** The bar goes after 3 seconds, also when paused, and tracks open from a button in it.
 - **The invite link is copied by a button** and isn't shown, unless the browser refuses to copy it.
-- **The map lines** on pages without a film are drawn by `scripts/make-contours.mjs`.
+- **The map lines** in a room without a film are drawn by `scripts/make-contours.mjs`, and the mountains on the first page
+  and invitations by `scripts/make-dusk.mjs`. The first page shows a real screenshot.
 - **Phones have no volume slider**, only mute. iPhones don't let a page change the volume.
 
 ## Known browser limits

@@ -366,7 +366,7 @@ test("chat reaches everyone in order, as plain text, under the sender's real nam
   await expect(lines(ana)).toHaveCount(6); // Five of the host's, and Ana's
 
   await host.reload();
-  await expect(host.getByText("Carry on with your last room")).toBeVisible();
+  await expect(host.getByRole("region", { name: "Your last room" })).toBeVisible();
   await comeBack(host, "h264-aac.mkv");
   await expect(lines(host)).toHaveCount(6);
   await expect(person(host, "Ana")).toBeVisible({ timeout: 20_000 });

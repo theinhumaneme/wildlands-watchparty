@@ -4,6 +4,7 @@ import type { LinkSecrets } from "../crypto/keys";
 import { savedRoom } from "../crypto/store";
 import { roomFromLink } from "../net/rooms";
 import type { EnterRoom } from "../net/status";
+import { Campfire } from "./Campfire";
 import { NameField } from "./People";
 
 /** Where a room's link leads. */
@@ -25,25 +26,28 @@ export function Join({ roomId, secrets, enter }: { roomId: string; secrets: Link
   }, [roomId]);
 
   return (
-    <form
-      className="panel join"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (cleaned) {
-          void roomFromLink(roomId, secrets, cleaned).then(enter);
-        }
-      }}
-    >
-      <h2>{isBack ? "Welcome back" : "You're invited to watch together"}</h2>
+    <div className="dusk invitation">
+      <h2>{isBack ? "Welcome back" : "You're invited to a movie night"}</h2>
       <p>
-        {isBack ? "You've been let in before, so you can go straight in." : "Enter a name, and the host lets you in."}
+        {isBack
+          ? "You've been let in before, so you can go straight in."
+          : "Enter your name, and the host lets you in."}
       </p>
-      <div className="row">
+      <form
+        className="name-bar"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (cleaned) {
+            void roomFromLink(roomId, secrets, cleaned).then(enter);
+          }
+        }}
+      >
         <NameField value={name} onChange={setName} />
         <button className="main" disabled={!cleaned}>
           Join
         </button>
-      </div>
-    </form>
+      </form>
+      <Campfire />
+    </div>
   );
 }

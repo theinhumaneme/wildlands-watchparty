@@ -10,6 +10,7 @@ export function NameField({ value, onChange }: { value: string; onChange: (value
       <label htmlFor="name">Your name</label>
       <input
         id="name"
+        placeholder="Your name"
         value={value}
         maxLength={NAME_MAX}
         autoComplete="nickname"

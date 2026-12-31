@@ -3,6 +3,7 @@ import { cleanName } from "../../shared/entry";
 import { deleteRoom, lastRoom, type SavedRoom } from "../crypto/store";
 import { newRoom } from "../net/rooms";
 import type { EnterRoom } from "../net/status";
+import { Campfire } from "./Campfire";
 import { NameField } from "./People";
 
 /** Opens a new room, or goes back to the last one. */
@@ -20,28 +21,15 @@ export function Start({ enter }: { enter: EnterRoom }) {
     void deleteRoom(roomId);
   };
   return (
-    <div className="welcome">
-      <header>
-        <h2>Watch together, wherever you are</h2>
-        <p>Open a room for up to ten, then play films from your computer in their original quality.</p>
-      </header>
-      <div className="panels">
-        {saved && (
-          <section className="panel" aria-labelledby="saved">
-            <h2 id="saved">Carry on with your last room</h2>
-            <p>The chat is still there, and the link still works.</p>
-            <div className="row">
-              <button className="main" onClick={() => enter(saved)}>
-                Go back in
-              </button>
-              <button className="plain" onClick={() => forget(saved.roomId)}>
-                Forget this room
-              </button>
-            </div>
-          </section>
-        )}
+    <>
+      <div className="dusk">
+        <h2>Movie night, miles apart</h2>
+        <p>
+          Play a film from your computer for up to nine friends. They open a link, and you all see the same moment in
+          its original quality.
+        </p>
         <form
-          className="panel"
+          className="name-bar"
           onSubmit={(event) => {
             event.preventDefault();
             if (cleaned) {
@@ -49,16 +37,58 @@ export function Start({ enter }: { enter: EnterRoom }) {
             }
           }}
         >
-          <h2>Open a new room</h2>
-          <p>Invite your friends first, and pick a film when you're ready.</p>
-          <div className="row">
-            <NameField value={name} onChange={setName} />
-            <button className="main" disabled={!cleaned}>
-              Create room
-            </button>
-          </div>
+          <NameField value={name} onChange={setName} />
+          <button className="main" disabled={!cleaned}>
+            Create room
+          </button>
         </form>
+        {saved && (
+          <section className="last-room" aria-label="Your last room">
+            <button onClick={() => enter(saved)}>Go back in</button>
+            <span>to your last room, or</span>
+            <button onClick={() => forget(saved.roomId)}>forget it</button>
+          </section>
+        )}
+        <Campfire />
       </div>
-    </div>
+      <section className="tour" aria-labelledby="tour">
+        <h2 id="tour" className="hidden-label">
+          How it goes
+        </h2>
+        <img
+          src="/room.webp"
+          width={1440}
+          height={860}
+          loading="lazy"
+          alt="A film playing, with five people in the room and their chat next to it"
+        />
+        <ol>
+          <li>
+            <h3>Send the link</h3>
+            <p>Friends ask to join, and you let each one in.</p>
+          </li>
+          <li>
+            <h3>Pick a film</h3>
+            <p>Any MP4 or MKV works. It plays straight from your computer, without uploading it first.</p>
+          </li>
+          <li>
+            <h3>Watch together</h3>
+            <p>Anyone can pause. Everyone can pick their own subtitles and sound.</p>
+          </li>
+        </ol>
+        <p className="quiet">To play a film for everyone you need a computer. Chrome works best.</p>
+      </section>
+      <footer>
+        <p>
+          Built with love over the holidays by{" "}
+          <a href="https://kalyanmudumby.com" target="_blank" rel="noopener">
+            Kalyan Mudumby
+          </a>
+        </p>
+        <a href="https://github.com/theinhumaneme/wildlands-watchparty" target="_blank" rel="noopener">
+          See the code on GitHub
+        </a>
+      </footer>
+    </>
   );
 }

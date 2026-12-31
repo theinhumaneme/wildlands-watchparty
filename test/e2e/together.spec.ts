@@ -191,7 +191,7 @@ test("the host can refresh and carry on from the same place, paused", async ({ b
   }
   expect(Math.abs((await currentTime(ana)) - before)).toBeLessThan(2); // Holds its place
 
-  await expect(host.getByRole("region", { name: "Carry on with your last room" })).toBeVisible();
+  await expect(host.getByRole("region", { name: "Your last room" })).toBeVisible();
   await comeBack(host, FILM);
   expect(await copiedLink(host)).toBe(link);
   for (const name of ["Ana", "Bo"]) {
@@ -312,5 +312,5 @@ test("ending the room tells everyone, and it can't be carried on", async ({ brow
   }
   await host.getByRole("link", { name: "Start another room" }).click();
   await expect(host.getByRole("button", { name: "Create room" })).toBeVisible();
-  await expect(host.getByText("Carry on with your last room")).toHaveCount(0);
+  await expect(host.getByRole("region", { name: "Your last room" })).toHaveCount(0);
 });
