@@ -67,7 +67,19 @@ export async function openFilm(page: Page, file: string, name = "Hana"): Promise
   await expect(create).toBeDisabled(); // Everyone needs a name, the host too
   await page.getByRole("textbox", { name: "Your name" }).fill(name);
   await create.click();
-  return page.getByLabel("Link for your friends").inputValue({ timeout: 20_000 });
+  return copiedLink(page);
+}
+
+/** What the button for inviting friends copies. */
+export async function copiedLink(page: Page): Promise<string> {
+  const button = page.getByRole("button", { name: "Copy invite link" });
+  await expect(button).toBeVisible({ timeout: 20_000 });
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = async (text) => void ((window as unknown as { copied: string }).copied = text);
+  });
+  await button.click();
+  await expect(page.getByRole("button", { name: "Link copied" })).toBeVisible();
+  return page.evaluate(() => (window as unknown as { copied: string }).copied);
 }
 
 /** Waits until the video is advancing on this page. */

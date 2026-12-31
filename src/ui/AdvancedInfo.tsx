@@ -1,13 +1,16 @@
 import type { Status } from "../net/status";
 
-/** Everyone's numbers, for finding out why a film stalls. */
-export function StatsTable({ status: { stats, members = [], film, duration } }: { status: Status }) {
+/** Details of the film and everyone's numbers, for finding out why it stalls. Nobody needs these to watch. */
+export function AdvancedInfo({ status: { stats, members = [], film, duration, convertedAudio } }: { status: Status }) {
   if (!stats || !film || !duration) {
     return null;
   }
   return (
     <details className="stats panel">
-      <summary>Stats</summary>
+      <summary>Advanced info</summary>
+      <p>
+        {film.name}. {convertedAudio && `Audio converted from ${convertedAudio.toUpperCase()}. `}Video untouched.
+      </p>
       <div className="wide">
         <table>
           <thead>

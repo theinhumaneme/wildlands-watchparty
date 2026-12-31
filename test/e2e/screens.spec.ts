@@ -191,6 +191,48 @@ test("the controls go away while the film plays, and come back", async ({ browse
   await expect(controls).toHaveCSS("opacity", "1");
 });
 
+test("fullscreen shows only the film, with tracks behind a button", async ({ browser }) => {
+  const { host } = await openRoomWith(browser, ["Ana"], "h264-two-audio-subs.mkv");
+  await expect(host.getByText("h264-two-audio-subs.mkv")).toBeHidden(); // Only in "Advanced info"
+  await press(host, "Fullscreen");
+  const chosen = host.getByLabel("Subtitles", { exact: true });
+  await expect(chosen).toBeHidden();
+  await expect(host.locator(".controls")).toHaveCSS("opacity", "0", { timeout: 8000 }); // Also while it's paused
+
+  await host.mouse.move(400, 300);
+  await expect(host.locator(".controls")).toHaveCSS("opacity", "1");
+  await press(host, "Audio and subtitles");
+  await chosen.selectOption({ label: "English (SRT)" });
+  await expect(host.locator(".subtitles")).toHaveText("Line at 0 s");
+  await press(host, "Subtitle settings");
+  await press(host, "Larger subtitles");
+  await expect(host.getByRole("group", { name: "Subtitle settings" })).toBeVisible();
+  await host.mouse.click(300, 200);
+  await expect(chosen).toBeHidden();
+
+  await host.evaluate(() => document.exitFullscreen());
+  await expect(chosen).toBeVisible();
+});
+
+test("everyone sees who is the host and what they are themselves", async ({ browser }) => {
+  const { host, guests } = await openRoomWith(browser, ["Ana"]);
+  await expect(host.locator(".your-role")).toHaveText("Hana Host");
+  await expect(guests[0]!.locator(".your-role")).toHaveText("Ana Member");
+  for (const page of [host, guests[0]!]) {
+    await expect(person(page, "Hana")).toContainText("Host");
+    await expect(person(page, "Ana")).toContainText("Member");
+  }
+});
+
+test("the invite link shows only if the browser won't copy it", async ({ browser }) => {
+  const host = await openPage(browser, "host");
+  const link = await openFilm(host, "h264-aac.mkv");
+  await expect(host.locator("input[readonly]")).toHaveCount(0);
+  await host.evaluate(() => (navigator.clipboard.writeText = () => Promise.reject(new Error("not allowed"))));
+  await press(host, "Copy invite link");
+  await expect(host.getByLabel("Link for your friends")).toHaveValue(link);
+});
+
 test("a tap on hidden controls only shows them", async ({ browser }) => {
   const { host, link } = await openRoomWith(browser, ["Ana"]);
   const context = await browser.newContext({
@@ -235,7 +277,7 @@ test("every screen fits a phone 360 pixels wide, with chat below the film", asyn
   await guest.getByRole("textbox", { name: "Message" }).press("Enter");
   await expect(host.getByRole("log")).toContainText("www");
   for (const page of [host, guest]) {
-    await page.getByText("Stats", { exact: true }).click();
+    await page.getByText("Advanced info", { exact: true }).click();
     await expectFits(page);
     const film = (await page.locator("video").boundingBox())!;
     const chat = (await page.getByRole("log").boundingBox())!;

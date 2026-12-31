@@ -11,7 +11,7 @@ and networks, and through a relay.
 - Anyone can play, pause and move through the film, and it waits for anyone it's loading for.
 - Audio and subtitles follow the host until someone chooses their own. So do the sound's delay, and the delay, size and
   height of subtitles.
-- There's chat, and stats that show why a film stalls.
+- There's chat, and "Advanced info" shows the file's details and why a film stalls.
 - Everything between people is end-to-end encrypted. The server can't read names, chat, the film's title or the film.
 
 Keys: space plays and pauses, the left and right arrows skip 10 seconds, `M` mutes and `F` is fullscreen.

@@ -1,13 +1,13 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SavedRoom } from "../crypto/store";
 import { hostRoom } from "../net/host";
 import type { HostSession, Status } from "../net/status";
 import { Chat } from "./Chat";
 import { FileField } from "./FileField";
-import { People } from "./People";
+import { People, YourRole } from "./People";
 import { Player, StatusLine } from "./Player";
 import { Start } from "./Start";
-import { StatsTable } from "./StatsTable";
+import { AdvancedInfo } from "./AdvancedInfo";
 import { useKeepOpen } from "./useKeepOpen";
 import { useSession } from "./useSession";
 
@@ -37,7 +37,7 @@ export function Host() {
     <>
       {!started && <Start video={video} open={open} />}
       <StatusLine status={started && !session && !status.message ? { message: "Reading the file." } : status} />
-      {isOpen && <RoomLink link={session.link} />}
+      {isOpen && <YourRole name={status.members?.[0]?.name} isHost />}
       <div className="room">
         <Player video={video} status={status} session={session} isHost>
           <ul aria-label="Requests to join" aria-live="polite">
@@ -56,14 +56,16 @@ export function Host() {
         </Player>
         {isOpen && (
           <div className="side panel">
-            <People status={status} remove={session.remove} />
+            <People status={status} remove={session.remove}>
+              <CopyLink link={session.link} />
+            </People>
             <Chat status={status} say={session.say} isDisabled={false} />
           </div>
         )}
       </div>
       {isOpen && (
         <>
-          <StatsTable status={status} />
+          <AdvancedInfo status={status} />
           <section className="settings" aria-labelledby="settings">
             <h2 id="settings" className="hidden-label">
               Room
@@ -110,25 +112,33 @@ function EndRoom({ end }: { end: () => Promise<void> }) {
   );
 }
 
-function RoomLink({ link }: { link: string }) {
-  const input = useRef<HTMLInputElement>(null);
-  const [copied, setCopied] = useState(false);
+/** The link itself is long and nobody needs to read it, so it only shows if the browser won't copy it. */
+function CopyLink({ link }: { link: string }) {
+  const [state, setState] = useState<"ready" | "copied" | "refused">("ready");
 
-  const copy = async () => {
-    input.current!.select();
-    try {
-      await navigator.clipboard.writeText(link);
-      setCopied(true);
-    } catch {
-      setCopied(false); // The link is selected, ready to be copied by hand
+  useEffect(() => {
+    if (state === "copied") {
+      const timer = setTimeout(() => setState("ready"), 2500);
+      return () => clearTimeout(timer);
     }
-  };
+  }, [state]);
 
-  return (
-    <div className="link">
-      <label htmlFor="link">Link for your friends</label>
-      <input id="link" ref={input} readOnly value={link} onFocus={({ target }) => target.select()} />
-      <button onClick={() => void copy()}>{copied ? "Copied" : "Copy link"}</button>
-    </div>
+  const copy = () =>
+    navigator.clipboard.writeText(link).then(
+      () => setState("copied"),
+      () => setState("refused"),
+    );
+  return state === "refused" ? (
+    <input
+      aria-label="Link for your friends"
+      readOnly
+      autoFocus
+      value={link}
+      onFocus={({ target }) => target.select()}
+    />
+  ) : (
+    <button className="main" onClick={() => void copy()}>
+      <span aria-live="polite">{state === "copied" ? "Link copied" : "Copy invite link"}</span>
+    </button>
   );
 }

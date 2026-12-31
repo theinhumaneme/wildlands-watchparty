@@ -23,7 +23,7 @@ export function TrackChoice({ status, session, isHost }: TrackChoiceProps) {
   const tuning = { isHost, host: hostTuning, own: status.ownTuning ?? {}, tune: session.tune };
 
   return (
-    <div className="tracks">
+    <>
       {audio.length > 0 && (
         <TrackSelect
           label="Audio"
@@ -56,7 +56,7 @@ export function TrackChoice({ status, session, isHost }: TrackChoiceProps) {
       )}
       {isFallback && <p>This browser can't play the chosen audio track, so you hear {playing.label}.</p>}
       {hasUnsupported && <p>Subtitles that are pictures can't be shown.</p>}
-    </div>
+    </>
   );
 }
 

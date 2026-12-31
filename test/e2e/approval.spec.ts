@@ -1,5 +1,6 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
 import {
+  copiedLink,
   askToJoin,
   currentTime,
   expectInRoom,
@@ -75,7 +76,7 @@ test("requests show in order over a fullscreen film that keeps playing, with nam
   browser,
 }) => {
   const { host } = await openRoom(browser, FILM);
-  const link = await host.getByLabel("Link for your friends").inputValue();
+  const link = await copiedLink(host);
   await host.getByRole("button", { name: "Play" }).click();
   await expectPlaying(host);
   await host.getByRole("button", { name: "Fullscreen" }).click();
@@ -115,7 +116,7 @@ test("a fifth guest is told it's full, and removing someone makes space", async 
   for (const page of [host, ...guests]) {
     await expect(members(page).locator("bdi")).toHaveText(["Hana", "Ana", "Bo", "Cy", "Di"]);
   }
-  await expect(members(guests[1]!).filter({ hasText: "(you)" })).toHaveText("Bo (you)");
+  await expect(members(guests[1]!).filter({ hasText: "(you)" })).toHaveText("Bo (you) Member");
   await expect(guests[1]!.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
   await host.getByRole("button", { name: "Play" }).click();
   await Promise.all([host, ...guests].map((page) => expectPlaying(page)));

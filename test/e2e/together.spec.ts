@@ -1,5 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import {
+  copiedLink,
   askToJoin,
   currentTime,
   expectInRoom,
@@ -186,7 +187,7 @@ test("the host can refresh and carry on from the same place, paused", async ({ b
 
   await expect(host.getByRole("region", { name: "Carry on with your last room" })).toContainText(FILM);
   await host.getByLabel("Pick the film again").setInputFiles(fixture(FILM));
-  expect(await host.getByLabel("Link for your friends").inputValue()).toBe(link);
+  expect(await copiedLink(host)).toBe(link);
   for (const name of ["Ana", "Bo"]) {
     await expect(person(host, name)).toBeVisible({ timeout: 20_000 }); // Without asking again
     await expect(person(host, name)).not.toContainText("loading");
@@ -214,7 +215,7 @@ test("coming back with a different film starts it from the beginning", async ({ 
   await expect.poll(() => currentTime(ana)).toBeCloseTo(40, 1);
   await host.reload();
   await host.getByLabel("Pick the film again").setInputFiles(fixture("h264-gop10.mkv"));
-  await expect(ana.getByText("h264-gop10.mkv")).toBeVisible({ timeout: 20_000 });
+  await expect(ana.getByText("h264-gop10.mkv")).toBeAttached({ timeout: 20_000 });
   await expect.poll(() => Promise.all([currentTime(host), currentTime(ana)])).toEqual([0, 0]);
   await press(ana, "Play");
   await Promise.all([expectPlaying(host), expectPlaying(ana)]);
@@ -233,8 +234,8 @@ test("the host can change films, and one that can't be played leaves the current
 
   await host.getByLabel("Change film").setInputFiles(fixture("h264-ac3.mkv"));
   for (const page of [host, ana]) {
-    await expect(page.getByText("h264-ac3.mkv")).toBeVisible();
-    await expect(page.getByText("Audio converted from AC3")).toBeVisible();
+    await expect(page.getByText("h264-ac3.mkv")).toBeAttached();
+    await expect(page.getByText("Audio converted from AC3")).toBeAttached();
     await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
     await expect.poll(() => currentTime(page)).toBe(0);
   }
@@ -279,9 +280,13 @@ test("quick skips become one, and everyone sees who did it", async ({ browser })
     video.addEventListener("seeking", () => counter.count++);
     return counter;
   });
-  for (let i = 0; i < 3; i++) {
-    await press(ana, "Skip 10 s");
-  }
+  // From inside the page, because a busy computer can take longer between clicks than a person
+  await ana.getByRole("button", { name: "Skip 10 s" }).evaluate(async (button: HTMLElement) => {
+    for (let i = 0; i < 3; i++) {
+      button.click();
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
   await expect(host.getByText("Ana went to 00:00:30")).toBeVisible();
   await expect.poll(() => currentTime(ana)).toBeCloseTo(30, 1);
   expect(await seeks.evaluate(({ count }) => count)).toBe(1);

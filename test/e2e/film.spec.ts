@@ -15,7 +15,7 @@ for (const { file, converted } of films) {
         "ms",
       );
       expectInSync(flashes);
-      const note = page.getByText("Audio converted from");
+      const note = page.getByText("Audio converted from"); // Hidden away in "Advanced info"
       await (converted ? expect(note).toContainText(converted) : expect(note).toHaveCount(0));
     }
   });

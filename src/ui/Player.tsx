@@ -1,6 +1,7 @@
 import {
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
   type ComponentProps,
@@ -31,21 +32,15 @@ interface PlayerProps {
 /** The film and its controls. It's hidden until there's a film, but the video element is there from the start. */
 export function Player({ video, status, session, isHost = false, children }: PlayerProps) {
   const frame = useRef<HTMLDivElement>(null);
-  const {
-    film,
-    duration,
-    wantPlaying = false,
-    convertedAudio,
-    isHostGone = false,
-    notice,
-    subtitleChoice = "host",
-  } = status;
+  const { duration, wantPlaying = false, isHostGone = false, notice, subtitleChoice = "host" } = status;
   const isReady = session !== undefined && duration !== undefined;
   const { isIdle, ...activity } = useIdle();
+  const isFullscreen = useFullscreen();
+  const tracksId = useId();
 
   return (
     <div className="player-area" hidden={!isReady}>
-      <div className={wantPlaying && isIdle ? "player idle" : "player"} ref={frame} {...activity}>
+      <div className={isIdle && (wantPlaying || isFullscreen) ? "player idle" : "player"} ref={frame} {...activity}>
         {isReady && <Glow video={video.current!} />}
         <div className="picture">
           <div className="screen" onDoubleClick={() => toggleFullscreen(frame.current!, video.current!)}>
@@ -71,20 +66,39 @@ export function Player({ video, status, session, isHost = false, children }: Pla
               wantPlaying={wantPlaying}
               isDisabled={isHostGone}
               session={session}
+              tracksButton={
+                isFullscreen && (
+                  <button className="icon-button tracks-button" popoverTarget={tracksId}>
+                    <Icon name="settings" />
+                    <span className="tip">Audio and subtitles</span>
+                  </button>
+                )
+              }
             />
           )}
         </div>
-        {isReady && <TrackChoice status={status} session={session} isHost={isHost} />}
+        {isReady && (
+          // In fullscreen there's only the film, and these open from a button
+          <div id={tracksId} className="tracks" popover={isFullscreen ? "auto" : undefined}>
+            <TrackChoice status={status} session={session} isHost={isHost} />
+          </div>
+        )}
       </div>
-      <div className="about">
-        <p className="title">{film?.name}</p>
-        {convertedAudio && <p>Audio converted from {convertedAudio.toUpperCase()}. Video untouched.</p>}
-        <p className="notice" aria-live="polite">
-          {notice && noticeText(notice)}
-        </p>
-      </div>
+      <p className="notice" aria-live="polite">
+        {notice && noticeText(notice)}
+      </p>
     </div>
   );
+}
+
+function useFullscreen(): boolean {
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  useEffect(() => {
+    const update = () => setIsFullscreen(document.fullscreenElement !== null);
+    document.addEventListener("fullscreenchange", update);
+    return () => document.removeEventListener("fullscreenchange", update);
+  }, []);
+  return isFullscreen;
 }
 
 const IDLE_AFTER = 3000;
@@ -185,9 +199,10 @@ interface ControlsProps {
   wantPlaying: boolean;
   isDisabled: boolean;
   session: Session;
+  tracksButton: ReactNode;
 }
 
-function Controls({ video, frame, duration, wantPlaying, isDisabled, session }: ControlsProps) {
+function Controls({ video, frame, duration, wantPlaying, isDisabled, session, tracksButton }: ControlsProps) {
   const [time, setTime] = useState(0);
   const [dragging, setDragging] = useState<number | null>(null);
   const [blocked, setBlocked] = useState(false);
@@ -328,6 +343,7 @@ function Controls({ video, frame, duration, wantPlaying, isDisabled, session }: 
           {clockText(shown)} <span>/ {clockText(duration)}</span>
         </span>
         <Volume video={video} toggleMute={toggleMute} />
+        {tracksButton}
         <IconButton icon="fullscreen" onClick={() => toggleFullscreen(frame.current!, video)}>
           Fullscreen
         </IconButton>

@@ -4,9 +4,9 @@ import type { LinkSecrets } from "../crypto/keys";
 import { joinRoom } from "../net/guest";
 import type { GuestSession, Status } from "../net/status";
 import { Chat } from "./Chat";
-import { NameField, People } from "./People";
+import { NameField, People, YourRole } from "./People";
 import { Player, StatusLine } from "./Player";
-import { StatsTable } from "./StatsTable";
+import { AdvancedInfo } from "./AdvancedInfo";
 import { useSession } from "./useSession";
 
 export function Guest({ roomId, secrets }: { roomId: string; secrets: LinkSecrets }) {
@@ -39,6 +39,9 @@ export function Guest({ roomId, secrets }: { roomId: string; secrets: LinkSecret
       )}
       {(started || status.message) && <StatusLine status={status.message ? status : { message: entryText(status) }} />}
       {session && <AskAgain entry={status.entry} ask={session.askAgain} />}
+      {session && status.members && (
+        <YourRole name={status.members.find(({ id }) => id === status.you)?.name} isHost={false} />
+      )}
       <div className="room">
         <Player video={video} status={status} session={session} />
         {session && status.members && (
@@ -48,7 +51,7 @@ export function Guest({ roomId, secrets }: { roomId: string; secrets: LinkSecret
           </div>
         )}
       </div>
-      {session && <StatsTable status={status} />}
+      {session && <AdvancedInfo status={status} />}
     </>
   );
 }

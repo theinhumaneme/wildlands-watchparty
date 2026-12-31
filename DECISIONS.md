@@ -103,6 +103,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   hidden tabs.
 - **The controls fade after 3 seconds** while the film plays, except on narrow screens, where they're below it. On a
   touchscreen the first tap only brings them back.
+- **Fullscreen shows only the film.** The bar goes after 3 seconds, also when paused, and tracks open from a button in it.
+- **The invite link is copied by a button** and isn't shown, unless the browser refuses to copy it.
 - **The map lines** on pages without a film are drawn by `scripts/make-contours.mjs`.
 - **Phones have no volume slider**, only mute. iPhones don't let a page change the volume.
 

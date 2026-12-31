@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { NAME_MAX } from "../../shared/constants";
 import { HOST_ID } from "../../shared/signaling";
 import type { Status } from "../net/status";
@@ -30,14 +31,38 @@ const STATUS_TEXT = {
   blocked: "can't play this film",
 };
 
+const Role = ({ isHost }: { isHost: boolean }) => (
+  <span className={isHost ? "role host" : "role"}>{isHost ? "Host" : "Member"}</span>
+);
+
+/** Says at the top of the page who you are here. */
+export function YourRole({ name, isHost }: { name: string | undefined; isHost: boolean }) {
+  return (
+    <p className="your-role">
+      <bdi>{name}</bdi> <Role isHost={isHost} />
+    </p>
+  );
+}
+
 /** Everyone in the room. Only the host passes `remove`. */
-export function People({ status: { members, you }, remove }: { status: Status; remove?: (id: string) => void }) {
+export function People({
+  status: { members, you },
+  remove,
+  children,
+}: {
+  status: Status;
+  remove?: (id: string) => void;
+  children?: ReactNode;
+}) {
   if (!members) {
     return null;
   }
   return (
     <section aria-labelledby="people">
-      <h2 id="people">In the room</h2>
+      <div className="people-head">
+        <h2 id="people">In the room</h2>
+        {children}
+      </div>
       <ul className="people">
         {members.map(({ id, name, status }) => (
           <li key={id}>
@@ -49,8 +74,7 @@ export function People({ status: { members, you }, remove }: { status: Status; r
             />
             <span>
               <bdi>{name}</bdi>
-              {id === HOST_ID && " (host)"}
-              {id === you && " (you)"}
+              {id === you && " (you)"} <Role isHost={id === HOST_ID} />
               {status !== "ready" && <em> {STATUS_TEXT[status]}</em>}
             </span>
             {remove && id !== you && (

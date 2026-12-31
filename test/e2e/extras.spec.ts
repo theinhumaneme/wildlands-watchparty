@@ -224,7 +224,7 @@ test("the host's tracks, settings and added subtitles are still there after a re
 
   // Another film keeps only how subtitles look, also after a second refresh
   await host.getByLabel("Change film").setInputFiles(fixture("h264-aac.mkv"));
-  await expect(ana.getByText("h264-aac.mkv")).toBeVisible();
+  await expect(ana.getByText("h264-aac.mkv")).toBeAttached();
   await host.reload();
   await host.getByLabel("Pick the film again").setInputFiles(fixture("h264-aac.mkv"));
   await expect(audio(host)).toBeVisible({ timeout: 20_000 });
@@ -377,7 +377,7 @@ test("everyone sees everyone's stats, without addresses", async ({ browser }) =>
   const { host, guests } = await openRoomWith(browser, ["Ana", "Bo"], "h264-dts.mkv");
   await press(host, "Play");
   for (const page of [host, ...guests]) {
-    await page.getByText("Stats", { exact: true }).click();
+    await page.getByText("Advanced info", { exact: true }).click();
     const rows = page.getByRole("table").getByRole("row");
     await expect(rows).toHaveCount(4);
     await expect(rows.filter({ hasText: "Ana" }).last()).toContainText("Direct");
@@ -406,7 +406,7 @@ for (const megabits of [1, 2]) {
       },
       (megabits * 1e6) / 8,
     );
-    await ana.getByText("Stats", { exact: true }).click();
+    await ana.getByText("Advanced info", { exact: true }).click();
     await seekTo(host, 60);
     await ana.waitForTimeout(9000); // Until the measurement holds nothing from before
     const row = ana.getByRole("table").getByRole("row").filter({ hasText: "Ana" }).last();

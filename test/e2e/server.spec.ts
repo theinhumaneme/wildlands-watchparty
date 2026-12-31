@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { askToJoin, expectInRoom, expectPlaying, letIn, openFilm, openPage } from "./room";
@@ -88,8 +88,16 @@ function readAll(folder: string): string {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name))
-    .filter((path) => existsSync(path)) // Other rooms' temporary files come and go
-    .map((path) => readFileSync(path, "latin1"))
+    .map((path) => {
+      try {
+        return readFileSync(path, "latin1");
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+          return ""; // Other rooms' temporary files come and go
+        }
+        throw error;
+      }
+    })
     .join("\n");
 }
 
