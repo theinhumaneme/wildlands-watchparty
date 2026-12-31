@@ -16,6 +16,7 @@ export function AdvancedInfo({
   return (
     <details className="stats panel">
       <summary>Advanced info</summary>
+      <h3>The film</h3>
       <p>
         {film.name}. {convertedAudio && `Audio converted from ${convertedAudio.toUpperCase()}. `}Video untouched.
       </p>
@@ -37,6 +38,7 @@ export function AdvancedInfo({
           <dd>{report.friends === 1 ? "1 friend" : `${report.friends} friends`}, with an upload speed of 50 Mbps</dd>
         </dl>
       )}
+      <h3>Everyone's connection</h3>
       <div className="wide">
         <table>
           <thead>

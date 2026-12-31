@@ -55,13 +55,16 @@ export function Start({ enter }: { enter: EnterRoom }) {
         <h2 id="tour" className="hidden-label">
           How it goes
         </h2>
-        <img
-          src="/room.webp"
-          width={1440}
-          height={860}
-          loading="lazy"
-          alt="A film playing, with five people in the room and their chat next to it"
-        />
+        <picture>
+          <source media="(max-width: 40rem)" srcSet="/room-phone.webp" width={780} height={1600} />
+          <img
+            src="/room.webp"
+            width={1440}
+            height={860}
+            loading="lazy"
+            alt="A film playing, with the people in the room and their chat"
+          />
+        </picture>
         <ol>
           <li>
             <h3>Send the link</h3>
@@ -69,7 +72,7 @@ export function Start({ enter }: { enter: EnterRoom }) {
           </li>
           <li>
             <h3>Pick a film</h3>
-            <p>Any MP4 or MKV works. It plays straight from your computer, without uploading it first.</p>
+            <p>Most MP4 and MKV files work. They play straight from your computer, without uploading them first.</p>
           </li>
           <li>
             <h3>Watch together</h3>

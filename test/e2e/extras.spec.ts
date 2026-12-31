@@ -54,7 +54,7 @@ test("audio follows the host until someone chooses for themselves", async ({ bro
   const everyone = [host, ana, bo];
   await press(host, "Play");
   await Promise.all(everyone.map((page) => expectPlaying(page)));
-  await expect(audio(ana)).toContainText("Use host's choice: English (AAC stereo)");
+  await expect(audio(ana)).toContainText("English (AAC stereo) – host's choice");
   await Promise.all(everyone.map((page) => expectPitch(page, HIGH)));
 
   await audio(host).selectOption({ label: "Japanese (AAC stereo)" });

@@ -90,6 +90,13 @@ const Beside = () => (
 
 const face = <circle className="skin" cx=".5" cy="-60" r="11.5" />;
 
+/** The camp behind pages where there's only something to wait for or to read. */
+export const Outside = () => (
+  <div className="scenery outside">
+    <Campfire />
+  </div>
+);
+
 /** A lookout far away on a ridge of dusk.webp, which this covers in the same way. Its light answers the fire. */
 const Lookout = () => (
   <svg className="lookout" viewBox="0 0 2560 1440" preserveAspectRatio="xMidYMin slice" aria-hidden="true">

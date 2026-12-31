@@ -2,7 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { isPhoneOrTablet } from "../device";
 import type { HostSession, RoomSession, Status } from "../net/status";
 import { AdvancedInfo } from "./AdvancedInfo";
-import { Campfire } from "./Campfire";
+import { Campfire, Outside } from "./Campfire";
 import { Chat } from "./Chat";
 import { Confirm } from "./Confirm";
 import { FileField } from "./FileField";
@@ -69,7 +69,16 @@ export function Room({ video, session, status, started }: RoomProps) {
                   />
                   <path className="folds" d="M2 2Q8 20 4 46M98 2Q92 20 96 46M9 1.6Q12 12 10 24M91 1.6Q88 12 90 24" />
                 </svg>
-                {host ? (
+                {host && isPhoneOrTablet() ? (
+                  <>
+                    <p className="sign">Who's bringing the film?</p>
+                    <p>
+                      Films play from a computer. Invite someone who's on one, and make them the host. Until then, you
+                      can chat and let people in from here.
+                    </p>
+                    <CopyLink link={host.link} />
+                  </>
+                ) : host ? (
                   <PickFilm lastFilm={status.lastFilm} onPick={host.pickFilm} />
                 ) : (
                   <>
@@ -87,7 +96,7 @@ export function Room({ video, session, status, started }: RoomProps) {
         {session && (members || status.chat) && (
           <div className="side panel">
             <People status={status} host={host}>
-              {host && <CopyLink link={host.link} />}
+              {host && (film || !isPhoneOrTablet()) && <CopyLink link={host.link} />}
             </People>
             <Chat status={status} say={session.say} isDisabled={isHostGone || !members} />
           </div>
@@ -113,13 +122,6 @@ export function Room({ video, session, status, started }: RoomProps) {
     </>
   );
 }
-
-/** The camp behind pages where there's only something to wait for or to read. */
-const Outside = () => (
-  <div className="scenery outside">
-    <Campfire />
-  </div>
-);
 
 function Requests({ status: { requests = [] }, host }: { status: Status; host: HostSession }) {
   return (

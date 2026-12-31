@@ -84,7 +84,7 @@ function TrackSelect({ label, tracks, value, hostValue, canBeOff = false, onChan
           onChange(target.value === "host" ? "host" : target.value === "null" ? null : Number(target.value))
         }
       >
-        {hostValue !== undefined && <option value="host">Use host's choice: {hostLabel}</option>}
+        {hostValue !== undefined && <option value="host">{hostLabel} – host's choice</option>}
         {canBeOff && <option value="null">Off</option>}
         {tracks.map(({ id, label, isSupported = true }) => (
           <option key={id} value={id} disabled={!isSupported}>

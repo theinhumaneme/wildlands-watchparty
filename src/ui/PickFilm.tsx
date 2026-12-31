@@ -1,5 +1,4 @@
 import { useState, type DragEvent } from "react";
-import { isPhoneOrTablet } from "../device";
 import type { Status } from "../net/status";
 import { FileField } from "./FileField";
 import { Icon } from "./Icon";
@@ -9,14 +8,6 @@ import { clockText } from "./Player";
 export function PickFilm({ lastFilm, onPick }: { lastFilm: Status["lastFilm"]; onPick: (file: File) => void }) {
   const [isOver, setIsOver] = useState(false);
 
-  if (isPhoneOrTablet()) {
-    return (
-      <p>
-        Films play from a computer. To watch one, make someone who's on a computer the host. Until then, you can chat
-        and let people in from here.
-      </p>
-    );
-  }
   const onDrag = (event: DragEvent) => {
     event.preventDefault(); // Otherwise the browser opens the file
     setIsOver(event.type === "dragover");

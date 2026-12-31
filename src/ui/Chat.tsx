@@ -3,6 +3,7 @@ import { CHAT_MAX } from "../../shared/constants";
 import type { ChatMessage } from "../../shared/control";
 import type { Status } from "../net/status";
 import { ChatLimit, cleanChat } from "../room/chat";
+import { Fold, useFold } from "./Fold";
 import { colorOf } from "./People";
 
 const NONE: readonly ChatMessage[] = [];
@@ -19,13 +20,21 @@ export function Chat({
   const [text, setText] = useState("");
   const [isTooFast, setIsTooFast] = useState(false);
   const list = useRef<HTMLOListElement>(null);
+  const fold = useFold();
+  const [lastSeen, setLastSeen] = useState<number>();
   // The host has the same limit, and drops what's over it without a word
   const [limit] = useState(() => new ChatLimit(() => performance.now()));
+
+  const last = messages.at(-1)?.id;
+  if (fold.isOpen && last !== lastSeen) {
+    setLastSeen(last);
+  }
+  const unseen = messages.length - 1 - messages.findLastIndex(({ id }) => id === lastSeen);
 
   useEffect(() => {
     const { current } = list;
     current?.scrollTo(0, current.scrollHeight);
-  }, [messages]);
+  }, [messages, fold.isOpen]);
 
   const send = () => {
     const cleaned = cleanChat(text);
@@ -42,8 +51,11 @@ export function Chat({
 
   return (
     <section className="talk" aria-labelledby="chat">
-      <h2 id="chat">Chat</h2>
-      <ol className="chat" ref={list} role="log" aria-labelledby="chat" tabIndex={0}>
+      <h2 id="chat">
+        <Fold {...fold}>Chat {unseen > 0 && <em>{unseen} new</em>}</Fold>
+      </h2>
+      <ol className="chat" hidden={!fold.isOpen} ref={list} role="log" aria-labelledby="chat" tabIndex={0}>
+        {messages.length === 0 && <li className="hush">Nobody has said anything yet. Go first?</li>}
         {messages.map(({ id, name, text, at }) => (
           <li key={id}>
             <strong style={{ color: colorOf(name, members) }}>
@@ -60,6 +72,7 @@ export function Chat({
         ))}
       </ol>
       <form
+        hidden={!fold.isOpen}
         onSubmit={(event) => {
           event.preventDefault();
           send();

@@ -330,23 +330,25 @@ function Controls({ video, frame, duration, wantPlaying, isDisabled, session, tr
           onKeyUp={release}
           onBlur={release}
         />
-        <IconButton icon={wantPlaying ? "pause" : "play"} isDisabled={isDisabled} onClick={togglePlay}>
-          {wantPlaying ? "Pause" : "Play"}
-        </IconButton>
-        <IconButton icon="back" isDisabled={isDisabled} onClick={() => skip(-SKIP_STEP)}>
-          Back {SKIP_STEP} s
-        </IconButton>
-        <IconButton icon="skip" isDisabled={isDisabled} onClick={() => skip(SKIP_STEP)}>
-          Skip {SKIP_STEP} s
-        </IconButton>
-        <span className="time">
-          {clockText(shown)} <span>/ {clockText(duration)}</span>
-        </span>
-        <Volume video={video} toggleMute={toggleMute} />
-        {tracksButton}
-        <IconButton icon="fullscreen" onClick={() => toggleFullscreen(frame.current!, video)}>
-          Fullscreen
-        </IconButton>
+        <div className="buttons">
+          <IconButton icon={wantPlaying ? "pause" : "play"} isDisabled={isDisabled} onClick={togglePlay}>
+            {wantPlaying ? "Pause" : "Play"}
+          </IconButton>
+          <IconButton icon="back" isDisabled={isDisabled} onClick={() => skip(-SKIP_STEP)}>
+            Back {SKIP_STEP} s
+          </IconButton>
+          <IconButton icon="skip" isDisabled={isDisabled} onClick={() => skip(SKIP_STEP)}>
+            Skip {SKIP_STEP} s
+          </IconButton>
+          <span className="time">
+            {clockText(shown)} <span>/ {clockText(duration)}</span>
+          </span>
+          <Volume video={video} toggleMute={toggleMute} />
+          {tracksButton}
+          <IconButton icon="fullscreen" onClick={() => toggleFullscreen(frame.current!, video)}>
+            Fullscreen
+          </IconButton>
+        </div>
       </div>
     </>
   );

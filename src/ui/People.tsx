@@ -3,6 +3,7 @@ import { NAME_MAX } from "../../shared/constants";
 import { HOST_ID } from "../../shared/signaling";
 import type { HostSession, Status } from "../net/status";
 import { Confirm } from "./Confirm";
+import { Fold, useFold } from "./Fold";
 
 export function NameField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
@@ -56,16 +57,19 @@ export function People({
   host: HostSession | undefined;
   children?: ReactNode;
 }) {
+  const fold = useFold();
   if (!members) {
     return null;
   }
   return (
     <section aria-labelledby="people">
       <div className="people-head">
-        <h2 id="people">In the room ({members.length})</h2>
+        <h2 id="people">
+          <Fold {...fold}>In the room ({members.length})</Fold>
+        </h2>
         {children}
       </div>
-      <ul className="people">
+      <ul className="people" hidden={!fold.isOpen}>
         {members.map(({ id, name, status }) => (
           <li key={id}>
             <i
@@ -90,7 +94,7 @@ export function People({
                 >
                   Make host
                 </Confirm>
-                <button className="plain" aria-label={`Remove ${name}`} onClick={() => host.remove(id)}>
+                <button className="plain danger" aria-label={`Remove ${name}`} onClick={() => host.remove(id)}>
                   Remove
                 </button>
               </div>

@@ -341,6 +341,49 @@ test("every screen fits a phone 360 pixels wide, with chat below the film", asyn
   }
 });
 
+test("nothing overlaps on narrow screens, and the people and the chat can be folded away", async ({ browser }) => {
+  const { host, guests } = await openRoomWith(browser, ["Alexandra Montgomery"], "h264-two-audio-subs.mkv");
+  const [guest] = guests as [Page];
+  for (const page of [host, guest]) {
+    for (const width of [320, 360, 390, 481, 600]) {
+      await page.setViewportSize({ width, height: 700 });
+      await expectFits(page);
+      const [title, role] = await page.evaluate(() => {
+        const text = document.createRange();
+        text.selectNodeContents(document.querySelector("h1")!);
+        return [text.getBoundingClientRect().right, document.querySelector(".your-role")!.getBoundingClientRect().left];
+      });
+      expect(role, `the name at ${width} pixels`).toBeGreaterThan(title!);
+      const rows = await page.evaluate(() =>
+        [...document.querySelectorAll(".buttons button")].map((button) => button.getBoundingClientRect().top),
+      );
+      expect(Math.max(...rows) - Math.min(...rows), `the controls at ${width} pixels`).toBeLessThan(8);
+    }
+  }
+  const chat = guest.getByRole("button", { name: /^Chat/ });
+  await chat.click();
+  await expect(guest.getByRole("log")).toBeHidden();
+  await expect(guest.getByRole("textbox", { name: "Message" })).toBeHidden();
+  await host.getByRole("textbox", { name: "Message" }).fill("Hello");
+  await host.getByRole("textbox", { name: "Message" }).press("Enter");
+  await expect(chat).toHaveText("Chat 1 new");
+  await chat.click();
+  await expect(guest.getByRole("log")).toContainText("Hello");
+  await expect(chat).toHaveText("Chat");
+  await guest.getByRole("button", { name: /^In the room/ }).click();
+  await expect(person(guest, "Hana")).toBeHidden();
+  await guest.setViewportSize({ width: 1280, height: 800 }); // Next to the film there's room for everything
+  await expect(person(guest, "Hana")).toBeVisible();
+  await expect(guest.getByRole("button", { name: /^In the room/ })).toHaveCount(0);
+});
+
+test("an incomplete link says so, and leads to the first page", async ({ page }) => {
+  await page.goto("/r/abc#broken");
+  await expect(page.getByRole("alert")).toContainText("This link is incomplete");
+  await page.getByRole("link", { name: "Start your own room" }).click();
+  await expect(page.getByRole("button", { name: "Create room" })).toBeVisible();
+});
+
 test("security headers are on every answer, and nothing comes from anywhere else", async ({ browser, baseURL }) => {
   const { origin, host: server } = new URL(baseURL!);
   const addresses: string[] = [];

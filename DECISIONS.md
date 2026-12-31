@@ -164,6 +164,9 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
   turned motion off get the player at once.
 - **Fonts:** Caprasimo for titles and National Park for the rest, both under the Open Font License. They come from
   Fontsource at build time and are served from the site itself, so no other server hears about a visit.
+- **The people and the chat fold away** where they're below the film. A folded chat counts what's new in it.
+- **A click ends the reveal.** Browsers ignore clicks on whatever a view transition is moving.
+- **The logo** is a campfire with a play button in it, `public/logo.svg`, also the icon of the tab.
 - **Phones have no volume slider**, only mute. iPhones don't let a page change the volume.
 
 ## Known browser limits

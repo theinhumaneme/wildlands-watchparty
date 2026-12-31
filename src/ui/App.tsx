@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ROOM_ID_PATTERN } from "../../shared/signaling";
 import { parseFragment } from "../crypto/keys";
+import { Outside } from "./Campfire";
 import { Join } from "./Join";
 import { StatusLine } from "./Player";
 import { Room } from "./Room";
@@ -25,9 +26,15 @@ export function App() {
     return (
       <main>
         <h1>Wildlands Watchparty</h1>
-        <p role="alert" className="panel">
-          This link is incomplete. Ask whoever sent it to send the whole link again.
-        </p>
+        <div className="stop">
+          <p role="alert" className="panel">
+            This link is incomplete. Ask whoever sent it to send the whole link again.
+          </p>
+          <a className="button main" href="/">
+            Start your own room
+          </a>
+          <Outside />
+        </div>
       </main>
     );
   }
