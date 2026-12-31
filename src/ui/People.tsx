@@ -4,7 +4,7 @@ import type { Status } from "../net/status";
 
 export function NameField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   return (
-    <>
+    <div className="field">
       <label htmlFor="name">Your name</label>
       <input
         id="name"
@@ -13,9 +13,22 @@ export function NameField({ value, onChange }: { value: string; onChange: (value
         autoComplete="nickname"
         onChange={({ target }) => onChange(target.value)}
       />
-    </>
+    </div>
   );
 }
+
+/** Each person's own color, or a quiet one for someone who has left. */
+export function colorOf(name: string, members: Status["members"] = []): string {
+  const index = members.findIndex((member) => member.name === name);
+  return index === -1 ? "var(--quiet)" : `var(--person-${index})`;
+}
+
+const STATUS_TEXT = {
+  checking: "checking the film",
+  loading: "loading",
+  away: "away",
+  blocked: "can't play this film",
+};
 
 /** Everyone in the room. Only the host passes `remove`. */
 export function People({ status: { members, you }, remove }: { status: Status; remove?: (id: string) => void }) {
@@ -28,14 +41,20 @@ export function People({ status: { members, you }, remove }: { status: Status; r
       <ul className="people">
         {members.map(({ id, name, status }) => (
           <li key={id}>
+            <i
+              className="face"
+              style={{ background: colorOf(name, members) }}
+              data-initial={[...name][0]}
+              aria-hidden="true"
+            />
             <span>
               <bdi>{name}</bdi>
               {id === HOST_ID && " (host)"}
               {id === you && " (you)"}
-              {status !== "ready" && <em> {status}</em>}
+              {status !== "ready" && <em> {STATUS_TEXT[status]}</em>}
             </span>
             {remove && id !== you && (
-              <button aria-label={`Remove ${name}`} onClick={() => remove(id)}>
+              <button className="plain" aria-label={`Remove ${name}`} onClick={() => remove(id)}>
                 Remove
               </button>
             )}

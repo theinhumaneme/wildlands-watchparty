@@ -1,98 +1,781 @@
+/* Colors, fonts and shapes are all here, to be easy to change */
 :root {
+  --page: #0b100e;
+  --panel: #151c19;
+  --raised: #202925;
+  --line: #ffffff17;
+  --text: #edf0ea;
+  --quiet: #9fada5;
+  --accent: #f3b95f;
+  --on-accent: #1d1405;
+  --problem: #ff9d8c;
+  --person-0: #f3b95f;
+  --person-1: #8ed3b4;
+  --person-2: #93bdf5;
+  --person-3: #f59c8b;
+  --person-4: #d0adf0;
+  --font: system-ui, sans-serif;
+  --round: 1.25rem;
+  --round-small: 0.75rem;
+  --quick: 0.2s ease-out;
+
   color-scheme: dark;
-  font: 16px/1.5 system-ui, sans-serif;
-  background: #111;
-  color: #eee;
+  accent-color: var(--accent);
+  font: 16px/1.5 var(--font);
+  background: var(--page);
+  color: var(--text);
+}
+*,
+::before,
+::after {
+  box-sizing: border-box;
 }
 body {
-  max-width: 60rem;
+  margin: 0;
+  overflow-x: clip;
+}
+main {
+  max-width: 110rem;
+  min-height: 100dvh;
   margin: 0 auto;
-  padding: 1rem;
+  padding: 1rem clamp(1rem, 2.5vw, 2.5rem) 2rem;
+}
+h1 {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+h1::before {
+  content: "";
+  display: inline-block;
+  width: 0.8em;
+  height: 0.8em;
+  margin-right: 0.5em;
+  border: 0.16em solid var(--accent);
+  border-radius: 50%;
+  background: radial-gradient(circle at 60% 40%, var(--accent) 28%, transparent 32%);
+  vertical-align: -0.06em;
+}
+h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+p {
+  margin: 0;
+}
+[hidden] {
+  display: none !important;
+}
+.hidden-label {
+  position: absolute;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.error {
+  color: var(--problem);
+}
+.panel {
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: var(--panel);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+}
+.icon {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* Controls */
+button,
+.button,
+select,
+input:not([type="range"], [type="file"]) {
+  min-height: 2.75rem;
+  padding: 0.375rem 1rem;
+  border: 1px solid transparent;
+  border-radius: var(--round-small);
+  background: var(--raised);
+  color: inherit;
+  font: inherit;
+  transition:
+    background var(--quick),
+    border-color var(--quick),
+    scale var(--quick);
+}
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  font-weight: 550;
+  text-decoration: none;
+  cursor: pointer;
+}
+button:hover:enabled,
+.button:hover,
+select:hover {
+  background: color-mix(in srgb, var(--raised), white 9%);
+}
+button:active:enabled,
+.button:active {
+  scale: 0.97;
+}
+input:not([type="range"], [type="file"]) {
+  border-color: var(--line);
+  background: var(--page);
+}
+.main.main {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.main.main:hover:enabled,
+a.main.main:hover,
+label.main.main:hover {
+  background: color-mix(in srgb, var(--accent), white 22%);
+}
+.plain {
+  background: none;
+  color: var(--quiet);
+}
+.danger {
+  color: var(--problem);
+}
+:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:focus-visible,
+.file:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.file {
+  position: relative;
+}
+.field {
+  display: grid;
+  flex: 1 1 12rem;
+  gap: 0.25rem;
+  min-width: 0;
+}
+.field label,
+.link label,
+.tracks label,
+.quiet,
+dt {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+.field input {
+  width: 100%;
+}
+
+/* Sliders, whose colored part is --fill long */
+input[type="range"] {
+  appearance: none;
+  height: 1.5rem;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 0.3rem;
+  border-radius: 1rem;
+  background: linear-gradient(to right, var(--accent) var(--fill), #ffffff40 var(--fill));
+}
+input[type="range"]::-moz-range-track {
+  height: 0.3rem;
+  border-radius: 1rem;
+  background: linear-gradient(to right, var(--accent) var(--fill), #ffffff40 var(--fill));
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: -0.3rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 0.9rem;
+  height: 0.9rem;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Pages without a film */
+body:not(:has(.player-area:not([hidden]))) {
+  background:
+    radial-gradient(circle at 68% 42%, color-mix(in srgb, var(--page), transparent 45%), var(--page) 62%),
+    url("/contours.svg") center / cover;
+  background-attachment: fixed;
+}
+.welcome {
+  display: grid;
+  gap: 2rem 4rem;
+  align-items: center;
+  max-width: 76rem;
+  margin: clamp(1rem, 9vh, 7rem) auto 0;
+}
+.welcome header h2 {
+  margin: 0 0 1rem;
+  font-size: clamp(2.25rem, 5vw, 4.25rem);
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+  overflow-wrap: normal;
+}
+.welcome header p {
+  max-width: 28rem;
+  color: var(--quiet);
+  font-size: 1.125rem;
+}
+.panels {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+.panels .panel,
+.join,
+.stop .panel {
+  box-shadow: 0 1.5rem 4rem #0009;
+}
+.panels .panel > p {
+  margin-bottom: 1rem;
+}
+@media (min-width: 60rem) {
+  .welcome {
+    grid-template-columns: 1fr 28rem;
+  }
+}
+.start {
+  display: grid;
+  gap: 1rem;
+}
+.start > [aria-live]:empty {
+  display: none;
+}
+.drop {
+  display: grid;
+  justify-items: center;
+  padding: 1.75rem 1rem;
+  border: 1.5px dashed color-mix(in srgb, var(--accent), transparent 55%);
+  border-radius: var(--round-small);
+  text-align: center;
+  cursor: pointer;
+  transition: background var(--quick);
+}
+.drop:hover,
+.over .drop {
+  background: color-mix(in srgb, var(--accent), transparent 90%);
+}
+.drop .icon {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-bottom: 0.5rem;
+  color: var(--accent);
+}
+.drop strong {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
+.drop span {
+  color: var(--quiet);
+}
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.375rem 1rem;
+  align-items: baseline;
+  margin: 0;
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+dl + p {
+  margin-top: 0.75rem;
+}
+.join,
+.stop {
+  max-width: 30rem;
+  margin: 14vh auto 1rem;
+}
+.join h2 {
+  font-size: 1.625rem;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+}
+.join p {
+  margin-bottom: 1.25rem;
+  color: var(--quiet);
+}
+.stop {
+  display: grid;
+  gap: 1rem;
+  justify-items: center;
+}
+.status:not(:empty) {
+  margin-bottom: 1rem;
+}
+/* Before there's a film to see, what's happening is all there is to see */
+main:has(.player-area[hidden]):not(:has(.welcome, .join)) .status:not(:empty) {
+  max-width: 34rem;
+  margin: 24vh auto 1rem;
+  font-size: 1.375rem;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+}
+.ask {
+  display: flex;
+  margin: 0 auto 1rem;
+}
+
+/* Room */
+.link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin-bottom: 1rem;
+}
+.link input,
+#message {
+  flex: 1 1 8rem;
+  min-width: 0;
+}
+.link input {
+  max-width: 32rem;
+  color: var(--quiet);
+}
+.room {
+  display: grid;
+  gap: 1.25rem;
+}
+.room > * {
+  min-width: 0;
+}
+.player {
+  position: relative;
+}
+.glow {
+  position: absolute;
+  z-index: -1;
+  inset: -4% -3% 4%;
+  width: 106%;
+  height: 100%;
+  filter: blur(3.5rem) saturate(1.5);
+  opacity: 0.4;
+}
+.picture {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--round);
+  background: #000;
+  container-type: inline-size;
+}
+.screen {
+  position: relative;
 }
 video {
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9; /* Keeps the controls from moving when the film's size becomes known */
+  max-height: calc(100dvh - 13rem);
   background: #000;
 }
-.player {
-  position: relative;
-}
-.player:fullscreen {
-  display: flex;
-  flex-direction: column;
-  background: #000;
-}
-.player:fullscreen video {
-  flex: 1;
-  min-height: 0;
-  aspect-ratio: auto;
-}
-.player:fullscreen .controls {
-  margin: 0.75rem;
-}
-.title {
-  overflow-wrap: anywhere;
-}
-ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.over-film {
-  position: absolute;
-  inset: 0.75rem 0.75rem auto;
-}
-.card,
-.people li,
-.link,
-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-.card {
-  width: fit-content;
-  margin-top: 0;
-  max-width: 100%;
-  box-sizing: border-box;
-  padding: 0.5rem 0.75rem;
-  background: #222e;
-}
-.card span,
-.people span {
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-.link input {
-  flex: 1 1 12rem;
-  min-width: 0;
-}
-.notice {
-  min-height: 1.5em;
-}
-.saved {
-  border-bottom: 1px solid #444;
-  margin-bottom: 1rem;
-}
-h2 {
-  font-size: 1rem;
+.codec-test {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0.01; /* Browsers may not play video that can't be seen at all */
 }
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
-  margin: 0.75rem 0;
+  gap: 0 0.25rem;
+  padding: 0.25rem 0.5rem 0.5rem;
+  background: var(--panel);
 }
-.controls input[type="range"] {
-  flex: 1 1 12rem;
+.controls > input {
+  flex: 1 0 100%;
 }
-.error {
-  color: #ff9b9b;
+.icon-button {
+  position: relative;
+  width: 2.75rem;
+  padding: 0;
+  border-radius: 50%;
+  background: none;
 }
-[hidden] {
+.icon-button:hover:enabled {
+  background: #ffffff24;
+}
+.icon-button[aria-pressed="true"] {
+  color: var(--accent);
+}
+.tip {
+  position: absolute;
+  bottom: calc(100% + 0.25rem);
+  padding: 0.125rem 0.5rem;
+  border-radius: 0.5rem;
+  background: var(--raised);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--quick);
+}
+.icon-button:last-child .tip {
+  right: 0;
+}
+.icon-button:is(:hover, :focus-visible) .tip {
+  opacity: 1;
+}
+.time {
+  margin: 0 auto 0 0.5rem;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+}
+.time span {
+  color: var(--quiet);
+}
+.volume {
+  display: flex;
+  align-items: center;
+}
+.volume input {
+  width: 5rem;
+}
+.begin {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: fit-content;
+  height: fit-content;
+  margin: auto;
+  padding: 0.75rem 1.5rem 0.75rem 1rem;
+  border-radius: 2rem;
+  font-size: 1.125rem;
+}
+.over-film {
+  position: absolute;
+  z-index: 2;
+  inset: 0.75rem 0.75rem auto;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: end;
+  pointer-events: none;
+}
+.card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 0.5rem;
+  padding: 0.5rem 0.5rem 0.5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--round);
+  background: color-mix(in srgb, var(--panel) 88%, transparent);
+  backdrop-filter: blur(1rem);
+  box-shadow: 0 0.5rem 2rem #0008;
+  pointer-events: auto;
+  transition:
+    opacity 0.3s ease-out,
+    translate 0.3s ease-out;
+  @starting-style {
+    opacity: 0;
+    translate: 0 -0.75rem;
+  }
+}
+.card span,
+.people span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.subtitles {
+  position: absolute;
+  z-index: 1; /* Above the shade behind the controls */
+  inset: auto 5% 4%;
+  text-align: center;
+  font-size: clamp(0.9rem, 3.2cqw, 3rem);
+  font-weight: 500;
+  line-height: 1.3;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-shadow:
+    0 0 0.2em #000,
+    0 0 0.1em #000;
+  pointer-events: none;
+  transition: bottom var(--quick);
+}
+.tracks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  margin-top: 0.75rem;
+  transition: opacity var(--quick);
+}
+.tracks > span {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+}
+.tracks p {
+  flex-basis: 100%;
+  color: var(--quiet);
+}
+.tracks select {
+  min-width: 0;
+  max-width: 17rem;
+}
+.tracks input {
+  width: 4.5rem;
+}
+
+/* Where there's room, and in fullscreen, the controls are over the film and go when nobody needs them */
+.player:fullscreen {
+  display: grid;
+  background: #000;
+}
+.player:fullscreen .glow {
   display: none;
+}
+.player:fullscreen .picture,
+.player:fullscreen .screen {
+  height: 100%;
+  min-height: 0;
+  border-radius: 0;
+}
+.player:fullscreen video {
+  height: 100%;
+  max-height: none;
+  aspect-ratio: auto;
+}
+.player:fullscreen .tracks {
+  position: absolute;
+  inset: auto 1.25rem 0.75rem;
+}
+.player:fullscreen .controls {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 5rem 1.25rem 4rem;
+  background: linear-gradient(transparent, #000c);
+  transition: opacity var(--quick);
+}
+.player:fullscreen:not(.idle) .subtitles {
+  bottom: 10rem;
+}
+.player:fullscreen.idle:not(:has(:focus-visible)) :is(.controls, .tracks) {
+  opacity: 0;
+}
+.player:fullscreen.idle {
+  cursor: none;
+}
+@media (min-width: 48rem) {
+  .player:not(:fullscreen) .controls {
+    position: absolute;
+    inset: auto 0 0;
+    padding: 4rem 1rem 0.625rem;
+    background: linear-gradient(transparent, #000c);
+    transition: opacity var(--quick);
+  }
+  .player:not(:fullscreen, .idle) .subtitles {
+    bottom: 6.25rem;
+  }
+  .player:not(:fullscreen).idle:not(:has(.controls :focus-visible)) .controls {
+    opacity: 0;
+  }
+  .player.idle .picture {
+    cursor: none;
+  }
+}
+@media (max-width: 30rem) {
+  .volume input {
+    display: none; /* Phones have buttons for it, and iPhones don't let pages change it */
+  }
+  .row .main {
+    flex: 1;
+  }
+  .tracks > span:not([role]) {
+    flex: 1 0 100%;
+  }
+  .tracks > span:not([role]) > label {
+    width: 4.5rem;
+  }
+  .tracks select {
+    flex: 1;
+    max-width: none;
+  }
+}
+.idle .controls:not(:hover) input {
+  pointer-events: none; /* A finger on a hidden slider would move it */
+}
+
+.about {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  margin-top: 0.75rem;
+  color: var(--quiet);
+  font-size: 0.9375rem;
+}
+.title {
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.notice {
+  min-height: 1.5em;
+}
+.settings {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.settings .card {
+  margin: 0;
+}
+
+/* People, chat and stats */
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.people li {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+}
+.people button {
+  margin-left: auto;
+}
+.people em {
+  display: block;
+  color: var(--accent);
+  font-size: 0.875rem;
+  font-style: normal;
+}
+.face {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  color: var(--page);
+  font-size: 0.9375rem;
+  font-style: normal;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.face::before {
+  content: attr(data-initial);
+}
+.talk {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.talk form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.chat {
+  flex: 1 1 14rem;
+  min-height: 9rem;
+  max-height: 22rem;
+  margin-bottom: 0.75rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: var(--round-small);
+  scrollbar-width: thin;
+}
+.chat p {
+  margin: 0 0 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat strong {
+  overflow-wrap: anywhere;
+}
+.chat time {
+  color: var(--quiet);
+  font-size: 0.8125rem;
+}
+@media (min-width: 64rem) {
+  .room:has(.side) {
+    grid-template-columns: 1fr 21rem;
+  }
+  .side {
+    height: 0;
+    min-height: max(100%, 27rem);
+  }
+  .chat {
+    flex-basis: 0;
+    max-height: none;
+  }
+}
+.stats {
+  margin-top: 1.25rem;
+  padding: 0.75rem 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+.stats summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.stats .wide {
+  margin: 0.5rem 0;
+  overflow-x: auto;
+}
+.stats th,
+.stats td {
+  padding: 0.375rem 1.5rem 0.375rem 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.stats thead,
+.stats p {
+  color: var(--quiet);
+  font-size: 0.875rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
 }

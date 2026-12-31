@@ -1,7 +1,13 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { fromBase64Url, randomBytes, toBase64Url } from "../../shared/bytes";
 import type { Sealed } from "../../shared/signaling";
-import { createSigningKeys, deriveSignalingKey, formatFragment, hashPublicKey, parseFragment } from "../../src/crypto/keys";
+import {
+  createSigningKeys,
+  deriveSignalingKey,
+  formatFragment,
+  hashPublicKey,
+  parseFragment,
+} from "../../src/crypto/keys";
 import { Sealer } from "../../src/crypto/sealing";
 
 const ROOM = "room-1";
@@ -14,7 +20,10 @@ beforeAll(async () => {
   [hostKeys, guestKeys, otherKeys] = await Promise.all([createSigningKeys(), createSigningKeys(), createSigningKeys()]);
 });
 
-const sealer = async (keys: CryptoKeyPair, options: { host?: CryptoKeyPair; room?: string; secret?: typeof secret } = {}) =>
+const sealer = async (
+  keys: CryptoKeyPair,
+  options: { host?: CryptoKeyPair; room?: string; secret?: typeof secret } = {},
+) =>
   new Sealer(
     options.room ?? ROOM,
     await deriveSignalingKey(options.secret ?? secret, options.room ?? ROOM),

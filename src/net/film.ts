@@ -4,13 +4,7 @@
  *
  * Changed: streaming reads, cancellation, request limits and binary error replies.
  */
-import {
-  FILM_CHUNK,
-  FILM_HIGH_WATER,
-  FILM_LOW_WATER,
-  FILM_MAX_OPEN,
-  FILM_MAX_REQUEST,
-} from "../../shared/constants";
+import { FILM_CHUNK, FILM_HIGH_WATER, FILM_LOW_WATER, FILM_MAX_OPEN, FILM_MAX_REQUEST } from "../../shared/constants";
 import { either, integer, object, parseJson, string, type Check } from "../../shared/validate";
 
 /** `r` is the request ID and `end` is exclusive. Replies are binary frames, see `frame`. */
@@ -93,7 +87,8 @@ export function serveFilm(channel: RTCDataChannel, current: () => { filmId: stri
   });
 }
 
-function drained(channel: RTCDataChannel): Promise<void> {
+/** Waits until there's little enough waiting to be sent. */
+export function drained(channel: RTCDataChannel): Promise<void> {
   if (channel.readyState !== "open" || channel.bufferedAmount <= FILM_HIGH_WATER) {
     return Promise.resolve();
   }
@@ -122,6 +117,8 @@ export class FilmReader {
   private readonly reads = new Map<number, OpenRead>();
   private channel?: RTCDataChannel;
   private nextId = 0;
+  /** Film bytes that have arrived so far. */
+  received = 0;
 
   constructor(
     private readonly filmId: string,
@@ -190,6 +187,7 @@ export class FilmReader {
     const id = view.getUint32(0);
     const flags = view.getUint32(4);
     const read = this.reads.get(id);
+    this.received += data.byteLength - HEADER_BYTES;
     if (!read) {
       return; // Canceled while this was on its way
     }

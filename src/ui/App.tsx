@@ -23,7 +23,9 @@ export function App() {
       ) : secrets && ROOM_ID_PATTERN.test(roomId) ? (
         <Guest roomId={roomId} secrets={secrets} />
       ) : (
-        <p role="alert">This link is incomplete. Ask the host to send the whole link again.</p>
+        <p role="alert" className="panel">
+          This link is incomplete. Ask the host to send the whole link again.
+        </p>
       )}
     </main>
   );

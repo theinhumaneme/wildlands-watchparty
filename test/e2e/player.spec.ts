@@ -1,5 +1,14 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectInSync, expectPlaying, expectRightPicture, films, measureSync, openFilm, openPage, seekTo } from "./room";
+import {
+  expectInSync,
+  expectPlaying,
+  expectRightPicture,
+  films,
+  measureSync,
+  openFilm,
+  openPage,
+  seekTo,
+} from "./room";
 
 for (const { file } of [...films, { file: "h264-opengop.mkv" }]) {
   test(`${file} plays and seeks for the host alone`, async ({ browser, browserName }) => {

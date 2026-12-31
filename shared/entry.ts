@@ -62,8 +62,7 @@ const isSignal: Check<Signal> = object({
   }),
 });
 
-const isName: Check<string> = (value): value is string =>
-  string(NAME_MAX, 1)(value) && value === cleanName(value);
+const isName: Check<string> = (value): value is string => string(NAME_MAX, 1)(value) && value === cleanName(value);
 
 export const isFromGuest: Check<FromGuest> = either(object({ kind: literal("join"), name: isName, nonce }), isSignal);
 

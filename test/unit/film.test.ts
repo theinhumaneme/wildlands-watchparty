@@ -55,10 +55,7 @@ const flagsOf = (message: string | Uint8Array | undefined) =>
 describe("film channel", () => {
   it("returns exactly the bytes asked for, across several requests", async () => {
     const { guest, reader } = connect(new Blob([content]));
-    const [long, short] = await Promise.all([
-      bytesOf(reader.read(1000, content.length)),
-      bytesOf(reader.read(5, 6)),
-    ]);
+    const [long, short] = await Promise.all([bytesOf(reader.read(1000, content.length)), bytesOf(reader.read(5, 6))]);
     expect(Buffer.compare(long, content.subarray(1000))).toBe(0);
     expect([...short]).toEqual([content[5]]);
     expect(guest.sent.length).toBe(3); // The long read needs two requests
@@ -126,8 +123,14 @@ describe("film channel", () => {
 });
 
 describe("parseFilmRequest", () => {
-  it.each(["", "null", "[]", "5", '{"r":1}', '{"r":-1,"film":"f","start":0,"end":1}', '{"r":1,"film":"f","start":0.5,"end":1}', '{"cancel":"1"}'])(
-    "rejects %s",
-    (text) => expect(parseFilmRequest(text)).toBeNull(),
-  );
+  it.each([
+    "",
+    "null",
+    "[]",
+    "5",
+    '{"r":1}',
+    '{"r":-1,"film":"f","start":0,"end":1}',
+    '{"r":1,"film":"f","start":0.5,"end":1}',
+    '{"cancel":"1"}',
+  ])("rejects %s", (text) => expect(parseFilmRequest(text)).toBeNull());
 });

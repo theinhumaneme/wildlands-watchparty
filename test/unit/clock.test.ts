@@ -2,7 +2,15 @@ import { describe, expect, it } from "vitest";
 import type { RoomState } from "../../shared/control";
 import { HostClock, positionAt } from "../../src/room/clock";
 
-const paused: RoomState = { rev: 1, filmId: "f", wantPlaying: false, waitingFor: [], running: false, position: 10, hostTime: 1000 };
+const paused: RoomState = {
+  rev: 1,
+  filmId: "f",
+  wantPlaying: false,
+  waitingFor: [],
+  running: false,
+  position: 10,
+  hostTime: 1000,
+};
 const running = { ...paused, running: true };
 
 describe("positionAt", () => {

@@ -6,71 +6,24 @@ import {
   expectPlaying,
   fixture,
   letIn,
-  openFilm,
   openPage,
   requestFrom,
   seekTo,
 } from "./room";
+import { control, openRoomWith, person, press, resumeFilm, stopFilm, type Controlled } from "./people";
 
 const FILM = "h264-aac.mkv";
 /** Set to 600 for the ten-minute check. */
 const TOGETHER_SECONDS = Number(process.env.TOGETHER_SECONDS ?? 40);
 
-type Controlled = { film: { isStuck: boolean; held: (() => void)[] }; hidden: boolean };
-
-/** Lets a test stop the film from arriving, and hide the page. */
-const control = (page: Page) =>
-  page.addInitScript(() => {
-    const store = window as unknown as Controlled;
-    store.film = { isStuck: false, held: [] };
-    store.hidden = false;
-    const { send } = RTCDataChannel.prototype;
-    RTCDataChannel.prototype.send = function (this: RTCDataChannel, data: never) {
-      const go = () => this.readyState === "open" && send.call(this, data);
-      if (this.label === "film" && store.film.isStuck) {
-        store.film.held.push(go);
-      } else {
-        go();
-      }
-    };
-    Object.defineProperty(document, "hidden", { get: () => store.hidden });
-  });
-
-const stopFilm = (page: Page) => page.evaluate(() => void ((window as unknown as Controlled).film.isStuck = true));
-const resumeFilm = (page: Page) =>
-  page.evaluate(() => {
-    const { film } = window as unknown as Controlled;
-    film.isStuck = false;
-    film.held.splice(0).forEach((go) => go());
-  });
-
-async function openRoomWith(browser: Browser, names: string[], file = FILM) {
-  const host = await openPage(browser, "host", control);
-  host.on("dialog", (dialog) => void dialog.accept()); // Leave the page when asked
-  const link = await openFilm(host, file);
-  const guests: Page[] = [];
-  for (const name of names) {
-    const guest = await openPage(browser, name, control);
-    await askToJoin(guest, link, name);
-    await letIn(host, name);
-    await expectInRoom(guest);
-    guests.push(guest);
-  }
-  for (const name of names) {
-    await expect(person(host, name)).not.toContainText("loading");
-  }
-  return { host, guests, link };
-}
-
-const person = (page: Page, name: string) =>
-  page.getByRole("region", { name: "In the room" }).getByRole("listitem").filter({ has: page.locator("bdi").getByText(name, { exact: true }) });
 const isPaused = (page: Page) => page.locator("video").evaluate((video: HTMLVideoElement) => video.paused);
-const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
 
 /** The largest distance between any two people, in seconds. */
 async function spread(pages: Page[]): Promise<number> {
   const offsets = await Promise.all(
-    pages.map((page) => page.locator("video").evaluate((video: HTMLVideoElement) => video.currentTime - Date.now() / 1000)),
+    pages.map((page) =>
+      page.locator("video").evaluate((video: HTMLVideoElement) => video.currentTime - Date.now() / 1000),
+    ),
   );
   return Math.max(...offsets) - Math.min(...offsets);
 }
@@ -102,7 +55,9 @@ test(`five people stay within 200 ms for ${TOGETHER_SECONDS} seconds`, async ({ 
     await host.waitForTimeout(1000);
   }
   const worst = Math.max(...spreads);
-  console.log(`${spreads.length} checks: at most ${(worst * 1000).toFixed(0)} ms apart, at the end ${(spreads.at(-1)! * 1000).toFixed(0)} ms`);
+  console.log(
+    `${spreads.length} checks: at most ${(worst * 1000).toFixed(0)} ms apart, at the end ${(spreads.at(-1)! * 1000).toFixed(0)} ms`,
+  );
   expect(await currentTime(host)).toBeGreaterThan(TOGETHER_SECONDS);
   expect(worst).toBeLessThan(0.2);
 });
@@ -171,11 +126,15 @@ test("someone who joins late doesn't hold up the film, and starts where everyone
   await resumeFilm(late);
   await expectInRoom(late);
   await expectPlaying(late);
-  expect(await late.locator("video").evaluate((video: HTMLVideoElement) => video.buffered.start(0))).toBeGreaterThan(40);
+  expect(await late.locator("video").evaluate((video: HTMLVideoElement) => video.buffered.start(0))).toBeGreaterThan(
+    40,
+  );
   await expectTogether([host, ...guests, late]);
 });
 
-test("nobody waits for a guest whose page is hidden and stopped, but a hidden page can play on", async ({ browser }) => {
+test("nobody waits for a guest whose page is hidden and stopped, but a hidden page can play on", async ({
+  browser,
+}) => {
   const { host, guests } = await openRoomWith(browser, ["Ana"]);
   const [ana] = guests as [Page];
   await press(host, "Play");
@@ -266,7 +225,9 @@ test("the host can change films, and one that can't be played leaves the current
   const [ana] = guests as [Page];
   await press(host, "Play");
   await expectPlaying(ana);
-  await host.getByLabel("Change film").setInputFiles({ name: "notes.mkv", mimeType: "video/x-matroska", buffer: Buffer.from("not a film") });
+  await host
+    .getByLabel("Change film")
+    .setInputFiles({ name: "notes.mkv", mimeType: "video/x-matroska", buffer: Buffer.from("not a film") });
   await expect(host.getByRole("status")).toHaveClass("error");
   await Promise.all([expectPlaying(host), expectPlaying(ana)]);
 
@@ -294,7 +255,9 @@ test("people acting at once end in the same state", async ({ browser }) => {
       everyone[(round + 2) % 3]!.getByRole("button", { name: /^(Play|Pause)$/ }).click(),
     ]);
     await expect.poll(async () => new Set(await Promise.all(everyone.map(label))).size).toBe(1);
-    await expect.poll(async () => new Set(await Promise.all(everyone.map((page) => page.locator(".notice").innerText()))).size).toBe(1);
+    await expect
+      .poll(async () => new Set(await Promise.all(everyone.map((page) => page.locator(".notice").innerText()))).size)
+      .toBe(1);
     const isPlaying = (await label(host)) === "Pause";
     if (isPlaying) {
       await expectTogether(everyone);
@@ -333,7 +296,7 @@ test("ending the room tells everyone, and it can't be carried on", async ({ brow
   await press(host, "End it");
   await expect(host.getByRole("status")).toHaveText("You ended the room.");
   for (const page of [...guests, waiting]) {
-    await expect(page.getByRole("status")).toHaveText("The host ended the room.");
+    await expect(page.getByRole("status")).toContainText("The host ended the room.");
     await expect(page.locator("video")).toBeHidden();
   }
   await host.getByRole("link", { name: "Start another room" }).click();

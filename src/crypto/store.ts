@@ -1,6 +1,6 @@
 import { SAVED_ROOM_LIFETIME } from "../../shared/constants";
 import type { Bytes } from "../../shared/bytes";
-import type { Film } from "../../shared/control";
+import type { ChatMessage, Film } from "../../shared/control";
 import { createSigningKeys } from "./keys";
 
 const DATABASE = "wildlands";
@@ -19,6 +19,7 @@ export interface SavedRoom {
   film: Film;
   position: number;
   approvedKeys: string[];
+  chat?: readonly ChatMessage[];
   savedAt: number;
 }
 

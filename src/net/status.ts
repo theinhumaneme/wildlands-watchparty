@@ -1,5 +1,7 @@
-import type { Action, Film, Notice, Person } from "../../shared/control";
+import type { Action, ChatMessage, Film, Notice, Person, Stats } from "../../shared/control";
+import type { Choice, Tracks } from "../../shared/tracks";
 import type { EntryState } from "../room/entry";
+import type { SubtitleLines } from "../room/lines";
 
 /** What the screens show. */
 export interface Status {
@@ -14,6 +16,17 @@ export interface Status {
   /** The last thing someone did. */
   notice?: Notice;
   convertedAudio?: string | null;
+  tracks?: Tracks;
+  /** The audio track that's playing, which may differ from the chosen one if this browser can't play that. */
+  audioPlaying?: number | null;
+  /** Guests only: their own settings. */
+  audioChoice?: Choice;
+  subtitleChoice?: Choice;
+  /** How much of the film has been searched for subtitles, from 0 to 1. */
+  scanned?: number;
+  chat?: readonly ChatMessage[];
+  /** Everyone's stats, and what the host sends in total, in bytes per second. */
+  stats?: { people: (Stats & { id: string })[]; upload: number };
   /** Guests only: how far they've got into the room. */
   entry?: EntryState | { at: "not-found" };
   /** Guests only: the connection to the host is gone, and the film stands still until it's back. */
@@ -36,6 +49,11 @@ export interface Session {
   keepPlaying: () => void;
   /** Start playback from a click, which browsers require before they allow sound. */
   resume: () => void;
+  /** For the host, this changes what everyone gets who hasn't chosen for themselves. */
+  chooseAudio: (choice: Choice) => void;
+  chooseSubtitles: (choice: Choice) => void;
+  lines: () => SubtitleLines;
+  say: (text: string) => void;
   close: () => void;
 }
 
@@ -45,6 +63,8 @@ export interface HostSession extends Session {
   turnAway: (key: string) => void;
   remove: (memberId: string) => void;
   changeFilm: (file: File) => Promise<void>;
+  /** Adds a subtitle file and shows it. */
+  addSubtitles: (file: File) => Promise<void>;
   /** Ends the room for everyone. */
   end: () => Promise<void>;
 }

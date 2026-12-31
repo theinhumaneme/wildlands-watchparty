@@ -41,7 +41,9 @@ test("the server sees and stores nothing private", async ({ browser, baseURL }) 
   await expectPlaying(guest);
 
   const describe = (page: Page) =>
-    page.evaluate(() => (window as unknown as { connections: RTCPeerConnection[] }).connections[0]!.localDescription!.sdp);
+    page.evaluate(
+      () => (window as unknown as { connections: RTCPeerConnection[] }).connections[0]!.localDescription!.sdp,
+    );
   const used = (await Promise.all([describe(host), describe(guest)])).flatMap((sdp) => [
     /a=ice-ufrag:(.+)/.exec(sdp)![1]!.trim(),
     /a=ice-pwd:(.+)/.exec(sdp)![1]!.trim(),
@@ -63,10 +65,12 @@ test("the server sees and stores nothing private", async ({ browser, baseURL }) 
     ...used.filter((text) => text.length > 4), // A four-letter ufrag can turn up by chance in base64
   ];
 
-  const messages = seen.filter((text) => text.startsWith("{")).flatMap((text) => {
-    const message = JSON.parse(text) as { t?: string; token?: string; msg?: Sealed };
-    return message.t ? [message] : [];
-  });
+  const messages = seen
+    .filter((text) => text.startsWith("{"))
+    .flatMap((text) => {
+      const message = JSON.parse(text) as { t?: string; token?: string; msg?: Sealed };
+      return message.t ? [message] : [];
+    });
   const sealed = messages.flatMap((message) => (message.t === "relay" ? [message.msg!.ct] : []));
   expect(sealed.length).toBeGreaterThan(10);
   const everything = [...seen, ...sealed.map((text) => Buffer.from(text, "base64url").toString("latin1"))].join("\n");
@@ -93,7 +97,12 @@ test.describe("room server", () => {
   test("refuses other sites and addresses that aren't rooms", async ({ baseURL }) => {
     const { origin } = new URL(baseURL!);
     const path = `/api/rooms/${randomId(16)}`;
-    const upgrade = { Upgrade: "websocket", Connection: "Upgrade", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA==" };
+    const upgrade = {
+      Upgrade: "websocket",
+      Connection: "Upgrade",
+      "Sec-WebSocket-Version": "13",
+      "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA==",
+    };
     expect(await statusOf(origin + path, { ...upgrade, Origin: "https://example.com" })).toBe(403);
     expect(await statusOf(origin + path, upgrade)).toBe(403);
     expect(await statusOf(`${origin}/api/rooms/short`, { ...upgrade, Origin: origin })).toBe(404);
@@ -126,7 +135,10 @@ test.describe("room server", () => {
     const roomId = randomId(16);
     const host = await open(baseURL!, roomId, { t: "host", token: randomId(32) });
     await host.next();
-    const guests = [await open(baseURL!, roomId, { t: "guest" }), await open(baseURL!, roomId, { t: "guest" })] as const;
+    const guests = [
+      await open(baseURL!, roomId, { t: "guest" }),
+      await open(baseURL!, roomId, { t: "guest" }),
+    ] as const;
     const ids = await Promise.all(guests.map(async (guest) => ((await guest.next()) as { peerId: string }).peerId));
 
     guests[0].send({ t: "relay", to: ids[1]!, msg: message }); // Dropped
@@ -209,7 +221,8 @@ async function open(site: string, roomId: string, hello: ToServer) {
   });
   const send = (message: ToServer) => socket.send(JSON.stringify(message));
   send(hello);
-  const next = () => new Promise<FromServer>((resolve) => (received.length > 0 ? resolve(received.shift()!) : waiting.push(resolve)));
+  const next = () =>
+    new Promise<FromServer>((resolve) => (received.length > 0 ? resolve(received.shift()!) : waiting.push(resolve)));
   return { socket, send, next, closed };
 }
 

@@ -34,13 +34,20 @@ export async function askToJoin(page: Page, link: string, name: string): Promise
 export const requestFrom = (host: Page, name: string) =>
   host.getByRole("list", { name: "Requests to join" }).getByRole("listitem").filter({ hasText: name });
 
-export const letIn = (host: Page, name: string) => requestFrom(host, name).getByRole("button", { name: "Let in" }).click();
+export const letIn = (host: Page, name: string) =>
+  requestFrom(host, name).getByRole("button", { name: "Let in" }).click();
 
 export const expectInRoom = (guest: Page) =>
-  expect(guest.getByRole("button", { name: /^(Play|Pause)$/ })).toBeVisible({ timeout: 20_000 });
+  expect(guest.getByRole("button", { name: /^(Play|Pause)$/ })).toBeVisible({
+    timeout: 20_000,
+  });
 
 /** Opens a page in its own browser profile, and prints any problems it reports. */
-export async function openPage(browser: Browser, name: string, prepare?: (page: Page) => Promise<unknown>): Promise<Page> {
+export async function openPage(
+  browser: Browser,
+  name: string,
+  prepare?: (page: Page) => Promise<unknown>,
+): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   page.on("pageerror", (error) => console.log(`${name} page error:`, error.message));
   page.on("console", (message) => {
@@ -55,9 +62,11 @@ export async function openPage(browser: Browser, name: string, prepare?: (page: 
 /** Hosts a film and returns the link to its room. */
 export async function openFilm(page: Page, file: string, name = "Hana"): Promise<string> {
   await page.goto("/");
-  await expect(page.getByLabel("MP4 or MKV file")).toBeDisabled(); // Everyone needs a name, the host too
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
   await page.getByLabel("MP4 or MKV file").setInputFiles(fixture(file));
+  const create = page.getByRole("button", { name: "Create room" });
+  await expect(create).toBeDisabled(); // Everyone needs a name, the host too
+  await page.getByRole("textbox", { name: "Your name" }).fill(name);
+  await create.click();
   return page.getByLabel("Link for your friends").inputValue({ timeout: 20_000 });
 }
 
@@ -67,7 +76,8 @@ export async function expectPlaying(page: Page, timeout = 15_000): Promise<void>
   await expect.poll(async () => (await currentTime(page)) - start, { timeout }).toBeGreaterThan(0.5);
 }
 
-export const currentTime = (page: Page) => page.locator("video").evaluate((video: HTMLVideoElement) => video.currentTime);
+export const currentTime = (page: Page) =>
+  page.locator("video").evaluate((video: HTMLVideoElement) => video.currentTime);
 
 export async function seekTo(page: Page, seconds: number): Promise<void> {
   const slider = page.getByRole("slider", { name: "Position" });
@@ -105,7 +115,9 @@ export function measureSync(page: Page, seconds: number) {
       context.drawImage(video, 0, 0, 640, 360);
       const isBright = bright(320, 200);
       if (isBright && !wasBright) {
-        const label = Array.from({ length: 10 }, (_, bit) => (bright(bit * 64 + 32, 32) ? 1 << bit : 0)).reduce((a, b) => a + b);
+        const label = Array.from({ length: 10 }, (_, bit) => (bright(bit * 64 + 32, 32) ? 1 << bit : 0)).reduce(
+          (a, b) => a + b,
+        );
         flashes.push({ at: expectedDisplayTime, label, mediaTime });
       }
       wasBright = isBright;

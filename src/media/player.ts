@@ -26,7 +26,10 @@ import {
   type Source,
 } from "mediabunny";
 import { BUFFER_AHEAD_BYTES, BUFFER_AHEAD_SECONDS, BUFFER_BEHIND } from "../../shared/constants";
+import type { AudioTrack } from "../../shared/tracks";
+import { cannotPlay, videoKind, type VideoKind } from "./codec";
 import { loadAudioDecoder } from "./decoders";
+import { trackLabel } from "./labels";
 
 /** Browsers start playing when the playhead is this close to loaded film, in seconds. */
 const GAP_TOLERANCE = 0.1;
@@ -36,6 +39,7 @@ const CATCH_UP = 2;
 const WAIT_STEP = 250;
 /** With a full read-ahead and still nothing loaded after this long, in milliseconds, the browser can't use the film. */
 const UNUSABLE_AFTER = 3000;
+const CHANNELS: Record<number, string> = { 1: "mono", 2: "stereo", 6: "5.1", 8: "7.1" };
 const CONVERTED_AUDIO = { numberOfChannels: 2, sampleRate: 48_000 };
 const CONVERTED_CODECS = [
   { codec: "aac", mime: "mp4a.40.2" },
@@ -67,6 +71,8 @@ interface TrackFeed {
 }
 
 interface AudioPlan {
+  /** Its place in the film's list of audio tracks. */
+  id: number;
   track: InputAudioTrack;
   mime: string;
   /** The codec to convert to, or null to copy the track. */
@@ -83,7 +89,11 @@ export class FilmPlayer {
   private videoTrack!: InputVideoTrack;
   private audio: AudioPlan | null = null;
   private filmDuration = 0;
+  private videoMime = "";
   private mime = "";
+  /** What the source buffer is set up for. */
+  private bufferMime = "";
+  private wantedAudio: number | null = null;
 
   /** Goes up on every restart. Work that belongs to an older run stops as soon as it notices. */
   private run = 0;
@@ -106,6 +116,11 @@ export class FilmPlayer {
     this.input = new Input({ source: options.source, formats: ALL_FORMATS });
   }
 
+  /** The audio track being played, or null if there is none. */
+  get audioTrack(): number | null {
+    return this.audio?.id ?? null;
+  }
+
   /** Whether the audio had to be converted, and from what. Null when it is copied or there is none. */
   get convertedAudio(): string | null {
     return this.audio?.convertTo ? this.audio.track.codec : null;
@@ -116,21 +131,66 @@ export class FilmPlayer {
   }
 
   /** Makes sure this film can play here, without touching the video element yet. */
-  async check(): Promise<void> {
+  async check(audioTrack?: number | null): Promise<void> {
     const videoTrack = await this.input.getPrimaryVideoTrack();
     if (videoTrack?.codec !== "avc" && videoTrack?.codec !== "hevc") {
       throw new Error("This file's video isn't H.264 or HEVC, so browsers can't play it.");
     }
     this.videoTrack = videoTrack;
-    this.audio = await this.planAudio();
-    this.filmDuration =
-      (await this.input.getDurationFromMetadata()) ?? (await this.input.computeDuration());
+    this.wantedAudio = audioTrack ?? null;
+    this.audio = await this.planAudio(this.wantedAudio);
+    this.filmDuration = (await this.input.getDurationFromMetadata()) ?? (await this.input.computeDuration());
 
-    const videoCodec = await videoTrack.getCodecParameterString();
-    this.mime = `video/mp4; codecs="${[videoCodec, this.audio?.mime].filter(Boolean).join(",")}"`;
+    this.videoMime = (await videoTrack.getCodecParameterString()) ?? "";
+    this.mime = this.mimeWith(this.audio);
     if (!mediaSourceType()?.isTypeSupported(this.mime)) {
-      throw new Error(`This browser can't play this film's format (${this.mime}). Try the latest Chrome or Safari.`);
+      throw new Error(cannotPlay(this.videoMime));
     }
+  }
+
+  /**
+   * Plays another audio track from where the film is, or the first one that works if this browser can't play it.
+   * Returns once it's known which.
+   */
+  async setAudio(id: number | null): Promise<void> {
+    if (id === this.wantedAudio) {
+      return;
+    }
+    this.wantedAudio = id;
+    const plan = await this.planAudio(id);
+    if (id === this.wantedAudio && plan?.id !== this.audio?.id && this.run >= 0) {
+      this.audio = plan;
+      this.mime = this.mimeWith(plan);
+      this.restart(this.video.currentTime);
+    }
+  }
+
+  private mimeWith(audio: AudioPlan | null): string {
+    return `video/mp4; codecs="${[this.videoMime, audio?.mime].filter(Boolean).join(",")}"`;
+  }
+
+  get videoKind(): VideoKind {
+    return videoKind(this.videoMime);
+  }
+
+  /** For example "HEVC, 10-bit, 1920 × 960". */
+  async describeVideo(): Promise<string> {
+    const isTenBit = this.videoKind === "hevc10" || /^avc[13]\.6E/i.test(this.videoMime);
+    const [width, height] = [await this.videoTrack.getDisplayWidth(), await this.videoTrack.getDisplayHeight()];
+    const codec = this.videoKind === "h264" ? "H.264" : "HEVC";
+    return `${codec}, ${isTenBit ? 10 : 8}-bit, ${width} × ${height}`;
+  }
+
+  /** The film's audio tracks, described for people. */
+  async audioTracks(): Promise<AudioTrack[]> {
+    const tracks = await this.input.getAudioTracks();
+    return Promise.all(
+      tracks.map(async (track, id) => {
+        const channels = await track.getNumberOfChannels();
+        const format = [track.codec?.toUpperCase(), CHANNELS[channels] ?? `${channels} channels`].join(" ");
+        return { id, label: trackLabel(id, await track.getLanguageCode(), await track.getName(), format) };
+      }),
+    );
   }
 
   /** Loads the film into the video element, after `check`. */
@@ -164,24 +224,23 @@ export class FilmPlayer {
     }
     this.mediaSource = new (mediaSourceType()!)();
     this.objectUrl = URL.createObjectURL(this.mediaSource);
-    const opened = new Promise((resolve) =>
-      this.mediaSource.addEventListener("sourceopen", resolve, { once: true }),
-    );
+    const opened = new Promise((resolve) => this.mediaSource.addEventListener("sourceopen", resolve, { once: true }));
     this.video.src = this.objectUrl;
     await opened;
     this.mediaSource.duration = this.filmDuration;
     this.sourceBuffer = this.mediaSource.addSourceBuffer(this.mime);
+    this.bufferMime = this.mime;
   }
 
-  /** Picks the first audio track this browser can play, copying it if possible. */
-  private async planAudio(): Promise<AudioPlan | null> {
-    const primary = await this.input.getPrimaryAudioTrack();
-    if (!primary) {
+  /** Picks the wanted audio track, or the first one this browser can play, copying it if possible. */
+  private async planAudio(wanted: number | null): Promise<AudioPlan | null> {
+    const tracks = await this.input.getAudioTracks();
+    const first = tracks[wanted ?? -1] ?? (await this.input.getPrimaryAudioTrack());
+    if (!first) {
       return null;
     }
-    const others = (await this.input.getAudioTracks()).filter((track) => track !== primary);
-    for (const track of [primary, ...others]) {
-      const plan = await planTrack(track);
+    for (const track of [first, ...tracks.filter((other) => other !== first)]) {
+      const plan = await planTrack(track, tracks.indexOf(track));
       if (plan) {
         return plan;
       }
@@ -218,6 +277,11 @@ export class FilmPlayer {
       }
       buffer.remove(0, Infinity);
     });
+    const { mime } = this;
+    if (mime !== this.bufferMime) {
+      await this.useBuffer((buffer) => buffer.changeType(mime));
+      this.bufferMime = mime;
+    }
     this.clearing = false;
     this.ahead = [];
     this.bytesAhead = 0;
@@ -357,7 +421,9 @@ export class FilmPlayer {
         await new Promise<void>((resolve, reject) => {
           const { signal } = listeners;
           buffer.addEventListener("updateend", () => resolve(), { signal });
-          buffer.addEventListener("error", () => reject(new Error("The browser rejected the film's data.")), { signal });
+          buffer.addEventListener("error", () => reject(new Error("The browser rejected the film's data.")), {
+            signal,
+          });
         }).finally(() => listeners.abort());
       }
     });
@@ -393,14 +459,15 @@ export class FilmPlayer {
   }
 }
 
-const mediaSourceType = () => window.MediaSource ?? window.ManagedMediaSource;
+/** iPhones have only the managed kind. */
+export const mediaSourceType = () => window.MediaSource ?? window.ManagedMediaSource;
 
-async function planTrack(track: InputAudioTrack): Promise<AudioPlan | null> {
+async function planTrack(track: InputAudioTrack, id: number): Promise<AudioPlan | null> {
   const Implementation = mediaSourceType();
   const mime = await track.getCodecParameterString();
   const fitsMp4 = track.codec !== null && new Mp4OutputFormat().getSupportedCodecs().includes(track.codec);
   if (mime && fitsMp4 && Implementation?.isTypeSupported(`audio/mp4; codecs="${mime}"`)) {
-    return { track, mime, convertTo: null };
+    return { id, track, mime, convertTo: null };
   }
   await loadAudioDecoder(track.codec);
   if (!(await track.canDecode())) {
@@ -411,7 +478,7 @@ async function planTrack(track: InputAudioTrack): Promise<AudioPlan | null> {
       Implementation?.isTypeSupported(`audio/mp4; codecs="${candidate.mime}"`) &&
       (await canEncodeAudio(candidate.codec, CONVERTED_AUDIO))
     ) {
-      return { track, mime: candidate.mime, convertTo: candidate.codec };
+      return { id, track, mime: candidate.mime, convertTo: candidate.codec };
     }
   }
   return null;

@@ -26,10 +26,7 @@ export const isInner: Check<Inner> = object({
 
 /** Messages between a browser and the room server. */
 export type ToServer =
-  | { t: "host"; token: string }
-  | { t: "guest" }
-  | { t: "relay"; to: string; msg: Sealed }
-  | { t: "ice" };
+  { t: "host"; token: string } | { t: "guest" } | { t: "relay"; to: string; msg: Sealed } | { t: "ice" };
 
 export interface IceServer {
   urls: string | string[];

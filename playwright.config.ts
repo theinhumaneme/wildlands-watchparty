@@ -11,7 +11,7 @@ export default defineConfig({
   timeout: 90_000,
   workers: 4,
   fullyParallel: true,
-  use: { baseURL: site ?? `http://localhost:${port}` },
+  use: { baseURL: site ?? `http://localhost:${port}`, actionTimeout: 25_000 },
   projects: [
     {
       name: "chrome",

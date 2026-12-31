@@ -1,18 +1,31 @@
 import { CustomSource } from "mediabunny";
-import { isToGuest, type Film, type RoomState, type ToHost } from "../../shared/control";
+import { STATS_INTERVAL } from "../../shared/constants";
+import {
+  isToGuest,
+  type Film,
+  type ChatMessage,
+  type MemberStatus,
+  type RoomState,
+  type ToHost,
+} from "../../shared/control";
 import { isFromHost, type FromGuest } from "../../shared/entry";
 import { HOST_ID } from "../../shared/signaling";
+import { chosen, type Choice, type Tracks } from "../../shared/tracks";
 import { parseJson } from "../../shared/validate";
 import { deriveSignalingKey, type LinkSecrets } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
 import { guestKeysFor } from "../crypto/store";
+import { testVideo } from "../media/codec";
 import { FilmPlayer } from "../media/player";
+import { withMessages } from "../room/chat";
 import { HostClock, positionAt } from "../room/clock";
 import { Entry } from "../room/entry";
 import { Follower, FOLLOW_INTERVAL } from "../room/follow";
+import { SubtitleLines } from "../room/lines";
 import { FilmReader } from "./film";
 import { Peer } from "./peer";
 import { Signaling } from "./signaling";
+import { readLink, Speed, videoStats } from "./stats";
 import { errorText, type GuestSession, type OnStatus } from "./status";
 
 const PINGS_ON_JOIN = 5;
@@ -36,6 +49,8 @@ interface Showing {
   reader: FilmReader;
   player: FilmPlayer;
   isStarted: boolean;
+  /** How it's going until it has started. */
+  status: MemberStatus;
 }
 
 /** Asks to join a room, and once let in plays the film the host sends. */
@@ -51,6 +66,12 @@ export async function joinRoom(
   let state: RoomState | undefined;
   let showing: Showing | undefined;
   let isHostGone = false;
+  let tracks: Tracks | undefined;
+  let audioChoice: Choice = "host";
+  let subtitleChoice: Choice = "host";
+  let lines = new SubtitleLines();
+  let messages: readonly ChatMessage[] = [];
+  let speed = new Speed();
   let askSoon: ReturnType<typeof setTimeout> | undefined;
 
   const fail = (error: unknown) => onStatus({ message: errorText(error), error: true });
@@ -64,7 +85,7 @@ export async function joinRoom(
 
   const reportStatus = () => {
     if (showing) {
-      send({ t: "status", film: showing.film.filmId, status: follower.status });
+      send({ t: "status", film: showing.film.filmId, status: showing.isStarted ? follower.status : showing.status });
     }
   };
   const follower = new Follower(video, reportStatus);
@@ -76,8 +97,37 @@ export async function joinRoom(
       follower.tick(state, now, connection.clock.hostNow(now), showing.player.duration, document.hidden);
     }
   };
+  const wantedAudio = () => (tracks ? chosen(audioChoice, tracks.hostAudio) : null);
+  const playWantedAudio = () => {
+    const player = showing?.isStarted ? showing.player : undefined;
+    const showAudio = () => {
+      if (player && player === showing?.player) {
+        onStatus({ audioPlaying: player.audioTrack, convertedAudio: player.convertedAudio });
+      }
+    };
+    player?.setAudio(wantedAudio()).then(showAudio, fail);
+  };
+
+  /** Tracks and personal choices belong to one film. */
+  const forgetTracks = () => {
+    tracks = undefined;
+    audioChoice = subtitleChoice = "host";
+    lines = new SubtitleLines();
+    onStatus({ tracks, audioChoice, subtitleChoice, audioPlaying: undefined, scanned: 0 });
+  };
+
+  const sendStats = async () => {
+    const current = connection;
+    if (current && showing?.isStarted) {
+      const { isRelayed, roundTrip } = await readLink(current.peer.pc);
+      send({ t: "stats", stats: { ...videoStats(video, follower), speed: speed.perSecond, isRelayed, roundTrip } });
+    }
+  };
+
   const timers = [
     setInterval(followNow, FOLLOW_INTERVAL),
+    setInterval(() => showing && speed.add(performance.now(), showing.reader.received), FOLLOW_INTERVAL),
+    setInterval(() => void sendStats(), STATS_INTERVAL),
     setInterval(ping, PING_INTERVAL),
     setInterval(() => entry.unanswered && sendToHost(entry.unanswered), REPEAT_REQUEST_INTERVAL),
   ];
@@ -115,7 +165,11 @@ export async function joinRoom(
     showing?.player.stop();
     connection = state = showing = undefined;
     isHostGone = false;
+    messages = [];
+    forgetTracks();
     onStatus({
+      chat: messages,
+      stats: undefined,
       entry: entry.state,
       isHostGone,
       film: undefined,
@@ -128,6 +182,9 @@ export async function joinRoom(
   };
 
   const setState = (next: RoomState) => {
+    if (state && state.filmId !== next.filmId) {
+      forgetTracks();
+    }
     state = next;
     onStatus({ wantPlaying: state.wantPlaying, waitingFor: state.waitingFor });
     followNow();
@@ -141,6 +198,7 @@ export async function joinRoom(
     }
     showing?.player.stop();
     follower.reset();
+    speed = new Speed();
     const reader = new FilmReader(film.filmId, film.size);
     reader.attach(channel);
     const player = new FilmPlayer({
@@ -159,9 +217,11 @@ export async function joinRoom(
       cancelReads: () => reader.cancelAll(),
       onError: fail,
     });
-    const next = (showing = { film, reader, player, isStarted: false } as Showing);
+    const next = (showing = { film, reader, player, isStarted: false, status: "checking" } as Showing);
+    reportStatus();
     try {
-      await player.check();
+      await player.check(wantedAudio());
+      await testVideo(player.videoKind);
       if (showing !== next) {
         return; // The film was changed again in the meantime
       }
@@ -170,13 +230,17 @@ export async function joinRoom(
       await player.start(state && clock.isSet ? positionAt(state, clock.hostNow(now), player.duration) : 0);
     } catch (error) {
       if (showing === next) {
+        next.status = "blocked";
+        reportStatus();
         fail(error);
       }
       return;
     }
     if (showing === next) {
       next.isStarted = true;
-      onStatus({ film, duration: player.duration, convertedAudio: player.convertedAudio });
+      reportStatus();
+      onStatus({ film, duration: player.duration });
+      playWantedAudio(); // In case it changed in the meantime
       followNow();
     }
   };
@@ -232,6 +296,24 @@ export async function joinRoom(
         return void from.filmChannel.promise.then((channel) => showFilm(channel, from, message.film));
       case "members":
         return onStatus({ members: message.members });
+      case "chat":
+        messages = withMessages(messages, message.messages);
+        return onStatus({ chat: messages });
+      case "stats":
+        return onStatus({ stats: { people: message.people, upload: message.upload } });
+      case "tracks":
+        if (message.film === state?.filmId) {
+          tracks = message.tracks;
+          onStatus({ tracks });
+          playWantedAudio();
+        }
+        return;
+      case "cues":
+        if (message.film === state?.filmId) {
+          lines.add(message.lines);
+          onStatus({ scanned: message.scanned });
+        }
+        return;
       case "notice":
         return onStatus({ notice: message.notice });
       case "film":
@@ -272,6 +354,17 @@ export async function joinRoom(
     askAgain: ask,
     act: (action) => send({ t: "action", action }),
     keepPlaying: () => send({ t: "keep-playing" }),
+    chooseAudio: (choice) => {
+      audioChoice = choice;
+      onStatus({ audioChoice });
+      playWantedAudio();
+    },
+    chooseSubtitles: (choice) => {
+      subtitleChoice = choice;
+      onStatus({ subtitleChoice });
+    },
+    lines: () => lines,
+    say: (text) => send({ t: "chat", text }),
     resume: followNow,
     close: () => {
       timers.forEach(clearInterval);

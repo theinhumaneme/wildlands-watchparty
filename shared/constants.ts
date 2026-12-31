@@ -37,6 +37,20 @@ export const DENIED_WAIT = 60_000;
 /** How long a connection may be interrupted before the host starts a new one, in milliseconds. */
 export const DISCONNECTED_LIMIT = 5000;
 
+/** Longest chat message, in characters, how many are kept, and how many one person may send in a while. */
+export const CHAT_MAX = 1000;
+export const CHAT_KEPT = 200;
+export const CHAT_BURST = 5;
+export const CHAT_BURST_TIME = 5000;
+/** Longest subtitle line, in characters, and most bytes of them in one message. */
+export const SUBTITLE_LINE_MAX = 2000;
+export const CUES_BATCH_BYTES = 47 * 1024;
+/** Furthest that subtitles can be shifted, and by how much at a time, in seconds. */
+export const SHIFT_MAX = 60;
+export const SHIFT_STEP = 0.1;
+/** How often stats are sent, in milliseconds, and the time that speeds are measured over. */
+export const STATS_INTERVAL = 2000;
+export const SPEED_WINDOW = 5000;
 /** How long a new connection may take before it's given up on, in milliseconds. */
 export const CONNECT_LIMIT = 20_000;
 /** How often the host saves the room, in milliseconds, and how long a saved room can be picked up again. */

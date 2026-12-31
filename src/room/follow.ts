@@ -28,6 +28,8 @@ const TOLERANCE = 0.1;
 /** Keeps a video in line with the room, and reports whether this person is keeping up. */
 export class Follower {
   status: MemberStatus = "loading";
+  /** Seconds from the room's position. Positive means in front of it. */
+  distance = 0;
   private lastState?: RoomState;
   private lastTime = -1;
   private movedAt = 0;
@@ -48,6 +50,7 @@ export class Follower {
   /** `now` is this computer's clock, and `hostNow` the host's at the same moment. */
   tick(state: RoomState, now: number, hostNow: number, duration: number, isHidden: boolean): void {
     const target = positionAt(state, hostNow, duration);
+    this.distance = this.video.currentTime - target;
     const status = this.check(state, target, now, isHidden);
     this.follow(state, target, duration);
     this.lastState = state;
@@ -111,14 +114,18 @@ export class Follower {
     }
   }
 
+  /** Seconds of film loaded ahead. */
+  get ahead(): number {
+    return this.loadedUntil(this.video.currentTime) - this.video.currentTime;
+  }
+
   private canPlay(): boolean {
     return !this.video.seeking && this.video.readyState >= HAVE_FUTURE_DATA;
   }
 
   private hasEnough(): boolean {
     const { currentTime, duration } = this.video;
-    const end = this.loadedUntil(currentTime);
-    return end - currentTime >= RESUME_BUFFER || end >= duration - TOLERANCE;
+    return this.ahead >= RESUME_BUFFER || this.loadedUntil(currentTime) >= duration - TOLERANCE;
   }
 
   /** The end of the loaded film around `time`, or `time` itself if nothing is loaded there. */

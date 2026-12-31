@@ -1,4 +1,5 @@
-import { NAME_MAX, ROOM_SIZE } from "./constants";
+import { CHAT_KEPT, CHAT_MAX, NAME_MAX, ROOM_SIZE } from "./constants";
+import { isSubtitleLines, isTracks, type SubtitleLine, type Tracks } from "./tracks";
 import { array, boolean, either, integer, literal, number, object, optional, string, type Check } from "./validate";
 
 export interface Film {
@@ -24,7 +25,8 @@ export interface RoomState {
   hostTime: number;
 }
 
-export type MemberStatus = "loading" | "ready" | "away";
+/** "blocked" is for someone whose browser can't play the film. */
+export type MemberStatus = "checking" | "loading" | "ready" | "away" | "blocked";
 
 /** Someone in the room. Names aren't unique, so everything else goes by `id`. */
 export interface Person {
@@ -41,6 +43,29 @@ export interface Notice {
   position?: number;
 }
 
+export interface ChatMessage {
+  id: number;
+  /** The sender's name when they sent it. */
+  name: string;
+  text: string;
+  /** When the host got it, as `Date.now()`. */
+  at: number;
+}
+
+/** How things are going for one person. Null where it doesn't apply or isn't known. */
+export interface Stats {
+  /** Seconds of film loaded ahead. */
+  ahead: number;
+  /** Seconds from the room's position. Positive means in front of it. */
+  distance: number;
+  droppedFrames: number;
+  /** Film bytes per second, over the last few seconds. */
+  speed: number | null;
+  isRelayed: boolean | null;
+  /** In milliseconds. */
+  roundTrip: number | null;
+}
+
 export type Action = { kind: "play" } | { kind: "pause" } | { kind: "seek"; position: number };
 
 /** Room messages sent over the `control` data channel. */
@@ -49,7 +74,9 @@ export type ToHost =
   | { t: "action"; action: Action }
   /** How `film` is loading for this guest. */
   | { t: "status"; film: string; status: MemberStatus }
-  | { t: "keep-playing" };
+  | { t: "keep-playing" }
+  | { t: "chat"; text: string }
+  | { t: "stats"; stats: Stats };
 
 export type ToGuest =
   | { t: "pong"; sentAt: number; hostTime: number }
@@ -59,10 +86,16 @@ export type ToGuest =
   | { t: "members"; members: Person[] }
   | { t: "film"; film: Film; state: RoomState }
   | { t: "state"; state: RoomState }
-  | { t: "notice"; notice: Notice };
+  | { t: "notice"; notice: Notice }
+  | { t: "chat"; messages: ChatMessage[] }
+  | { t: "tracks"; film: string; tracks: Tracks }
+  /** Subtitles found so far. `scanned` is how much of the film has been searched, from 0 to 1. */
+  | { t: "cues"; film: string; lines: SubtitleLine[]; scanned: number }
+  /** Everyone's stats, by ID, and what the host sends in total, in bytes per second. */
+  | { t: "stats"; people: (Stats & { id: string })[]; upload: number };
 
 const id = string(64, 1);
-const isStatus: Check<MemberStatus> = literal("loading", "ready", "away");
+const isStatus: Check<MemberStatus> = literal("checking", "loading", "ready", "away", "blocked");
 const isName = string(NAME_MAX, 1);
 const isFilm: Check<Film> = object({ filmId: id, name: string(500), size: integer });
 const isMembers: Check<Person[]> = array(object({ id, name: isName, status: isStatus }), ROOM_SIZE);
@@ -76,6 +109,17 @@ const isState: Check<RoomState> = object({
   hostTime: number,
 });
 
+const chatText = string(CHAT_MAX, 1);
+const orNone = <T>(check: Check<T>) => either(check, literal(null));
+const stats = {
+  ahead: number,
+  distance: number,
+  droppedFrames: integer,
+  speed: orNone(number),
+  isRelayed: orNone(boolean),
+  roundTrip: orNone(number),
+};
+
 export const isToHost: Check<ToHost> = either(
   object({ t: literal("ping"), sentAt: number }),
   object({
@@ -84,6 +128,8 @@ export const isToHost: Check<ToHost> = either(
   }),
   object({ t: literal("status"), film: id, status: isStatus }),
   object({ t: literal("keep-playing") }),
+  object({ t: literal("chat"), text: chatText }),
+  object({ t: literal("stats"), stats: object(stats) }),
 ) as Check<ToHost>;
 
 export const isToGuest: Check<ToGuest> = either(
@@ -100,4 +146,11 @@ export const isToGuest: Check<ToGuest> = either(
       position: optional(number),
     }),
   }),
+  object({
+    t: literal("chat"),
+    messages: array(object({ id: integer, name: isName, text: chatText, at: number }), CHAT_KEPT),
+  }),
+  object({ t: literal("tracks"), film: id, tracks: isTracks }),
+  object({ t: literal("cues"), film: id, lines: isSubtitleLines, scanned: number }),
+  object({ t: literal("stats"), people: array(object({ id, ...stats }), ROOM_SIZE), upload: number }),
 );

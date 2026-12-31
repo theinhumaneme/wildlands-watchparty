@@ -197,7 +197,9 @@ describe("message checks", () => {
   it("accept real messages", () => {
     expect(isFromGuest({ kind: "join", name: "Zoë 李", nonce })).toBe(true);
     expect(isFromHost({ kind: "decision", nonce, result: "full" })).toBe(true);
-    expect(isFromHost({ kind: "signal", conn: 1, signal: { ice: { candidate: "x", sdpMid: null, sdpMLineIndex: 0 } } })).toBe(true);
+    expect(
+      isFromHost({ kind: "signal", conn: 1, signal: { ice: { candidate: "x", sdpMid: null, sdpMLineIndex: 0 } } }),
+    ).toBe(true);
     expect(isFromHost({ kind: "signal", conn: 1, signal: { sdp: { type: "rollback", sdp: "" } } })).toBe(false);
   });
 

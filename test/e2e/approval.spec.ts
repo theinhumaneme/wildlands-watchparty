@@ -1,5 +1,15 @@
 import { expect, test, type Page, type WebSocketRoute } from "@playwright/test";
-import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openFilm, openPage, openRoom, requestFrom } from "./room";
+import {
+  askToJoin,
+  currentTime,
+  expectInRoom,
+  expectPlaying,
+  letIn,
+  openFilm,
+  openPage,
+  openRoom,
+  requestFrom,
+} from "./room";
 
 const FILM = "h264-aac.mkv";
 type Watched = { connections: RTCPeerConnection[] };
@@ -61,7 +71,9 @@ test("a guest who was turned away can't ask again for a minute, even after a ref
   await expectInRoom(guest);
 });
 
-test("requests show in order over a fullscreen film that keeps playing, with names as plain text", async ({ browser }) => {
+test("requests show in order over a fullscreen film that keeps playing, with names as plain text", async ({
+  browser,
+}) => {
   const { host } = await openRoom(browser, FILM);
   const link = await host.getByLabel("Link for your friends").inputValue();
   await host.getByRole("button", { name: "Play" }).click();
@@ -203,7 +215,9 @@ test("a room that doesn't exist and an incomplete link say so", async ({ browser
   const link = await openFilm(await openPage(browser, "host"), FILM);
   const { origin, hash } = new URL(link);
   await askToJoin(page, `${origin}/r/${"A".repeat(22)}${hash}`, "Ana");
-  await expect(page.getByRole("status")).toHaveText("This room doesn't exist or has ended. Ask the host for a new link.");
+  await expect(page.getByRole("status")).toHaveText(
+    "This room doesn't exist or has ended. Ask the host for a new link.",
+  );
   await page.goto(link.slice(0, -5));
   await expect(page.getByRole("alert")).toContainText("This link is incomplete");
   await page.goto(link); // Only the part after the # changes

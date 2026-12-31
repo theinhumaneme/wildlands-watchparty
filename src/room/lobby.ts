@@ -73,8 +73,7 @@ export class Lobby {
     }
     // Asking again, for example after a refresh, keeps the same place in line
     const index = this.pending.findIndex((other) => other.key === key);
-    this.pending =
-      index === -1 ? [...this.pending, request] : this.pending.with(index, request);
+    this.pending = index === -1 ? [...this.pending, request] : this.pending.with(index, request);
     this.events.changed();
   }
 

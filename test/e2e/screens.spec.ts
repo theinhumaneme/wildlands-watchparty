@@ -1,0 +1,311 @@
+import { mkdtemp, open, copyFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { devices, expect, test, type Page } from "@playwright/test";
+import { openRoomWith, person, press } from "./people";
+import {
+  askToJoin,
+  currentTime,
+  expectInRoom,
+  expectPlaying,
+  fixture,
+  letIn,
+  openFilm,
+  openPage,
+  seekTo,
+} from "./room";
+
+const pick = (page: Page, file: string) => page.getByLabel("MP4 or MKV file").setInputFiles(file);
+const create = (page: Page) => page.getByRole("button", { name: "Create room" });
+
+test("the file check shows what's in a film", async ({ browser }) => {
+  const page = await openPage(browser, "host");
+  await page.goto("/");
+  await pick(page, fixture("h264-two-audio-subs.mkv"));
+  const report = page.getByRole("region", { name: "h264-two-audio-subs.mkv" });
+  await expect(report).toContainText("00:02:00");
+  await expect(report).toContainText("H.264, 8-bit, 640 × 360");
+  await expect(report).toContainText("English (AAC stereo), Japanese (AAC stereo)");
+  await expect(report).toContainText("English (SRT), Japanese (ASS)");
+  await expect(report).toContainText("4 friends");
+  await pick(page, fixture("hevc10-aac.mkv"));
+  await expect(page.getByRole("region", { name: "hevc10-aac.mkv" })).toContainText("HEVC, 10-bit");
+});
+
+test("a file that can't be used says why, and another can be picked", async ({ browser }) => {
+  const page = await openPage(browser, "host");
+  await page.goto("/");
+  await page.getByRole("textbox", { name: "Your name" }).fill("Hana");
+  await page
+    .getByLabel("MP4 or MKV file")
+    .setInputFiles({ name: "notes.mkv", mimeType: "video/x-matroska", buffer: Buffer.from("not a film") });
+  await expect(page.getByText(/^notes\.mkv can't be used\. \S/)).toBeVisible();
+  await expect(create(page)).toBeDisabled();
+  await pick(page, fixture("h264-aac.mp4"));
+  await expect(create(page)).toBeEnabled();
+  await expect(page.getByText(/can't be used/)).toHaveCount(0);
+});
+
+test("a film can be dropped on the page", async ({ browser }) => {
+  const page = await openPage(browser, "host");
+  await page.goto("/");
+  await page.getByLabel("MP4 or MKV file").evaluate((input) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["not a film"], "dropped.mkv"));
+    input.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }));
+  });
+  await expect(page.getByText(/^dropped\.mkv can't be used/)).toBeVisible();
+});
+
+test("a film too large for most connections gets a warning, but can be used", async ({ browser }) => {
+  const folder = await mkdtemp(join(tmpdir(), "wildlands-"));
+  try {
+    // Two minutes in a gigabyte, most of it empty and taking no space on the disk
+    const large = join(folder, "large.mp4");
+    await copyFile(fixture("h264-aac.mp4"), large);
+    const handle = await open(large, "r+");
+    const { size } = await handle.stat();
+    const free = Buffer.from([0, 0, 0, 1, ...Buffer.from("free"), 0, 0, 0, 0, 0x40, 0, 0, 0]);
+    await handle.write(free, 0, free.length, size);
+    await handle.truncate(size + 0x40000000);
+    await handle.close();
+    const page = await openPage(browser, "host");
+    await page.goto("/");
+    await page.getByRole("textbox", { name: "Your name" }).fill("Hana");
+    await pick(page, large);
+    await expect(page.getByText("0 friends, with an upload speed of 50 Mbps")).toBeVisible();
+    await expect(page.getByText(/most connections can't send it fast enough/)).toBeVisible();
+    await expect(create(page)).toBeEnabled();
+  } finally {
+    await rm(folder, { recursive: true });
+  }
+});
+
+for (const device of ["iPhone 15", "iPad Pro 11", "Pixel 7"]) {
+  test(`${device}: hosting needs a computer`, async ({ browser }) => {
+    const { defaultBrowserType: _, ...options } = devices[device]!;
+    const page = await (await browser.newContext(options)).newPage();
+    await page.goto("/");
+    await expect(page.getByText(/^Starting a room needs a computer/)).toBeVisible();
+    await expect(page.locator("input[type=file]")).toHaveCount(0);
+    await expectFits(page);
+  });
+}
+
+test("a guest whose browser can't play the film is told what to do, and the host sees it", async ({ browser }) => {
+  const { host, guests, link } = await openRoomWith(browser, ["Ana"]);
+  const bo = await openPage(browser, "bo", (page) =>
+    page.route("**/codec/*.mp4", (route) => route.fulfill({ body: "broken", contentType: "video/mp4" })),
+  );
+  await askToJoin(bo, link, "Bo");
+  await letIn(host, "Bo");
+  await expect(bo.getByRole("status")).toHaveText(
+    /^This browser can't play this film's video \(H\.264\)\. Open this page in the latest Chrome/,
+  );
+  await expect(person(host, "Bo")).toContainText("can't play this film");
+  await press(host, "Play");
+  await expectPlaying(guests[0]!); // Nobody waits for Bo
+  await bo.getByRole("textbox", { name: "Message" }).fill("I'll switch browsers");
+  await bo.getByRole("textbox", { name: "Message" }).press("Enter");
+  await expect(host.getByRole("log")).toContainText("I'll switch browsers");
+});
+
+test("a guest who can't connect is told so", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const host = await openPage(browser, "host");
+  const link = await openFilm(host, "h264-aac.mkv");
+  const guest = await openPage(browser, "guest", (page) =>
+    page.addInitScript(() => {
+      // Allows only a relay, and there is none here
+      window.RTCPeerConnection = class extends RTCPeerConnection {
+        constructor(options?: RTCConfiguration) {
+          super({ ...options, iceTransportPolicy: "relay" });
+        }
+      };
+    }),
+  );
+  await askToJoin(guest, link, "Ana");
+  await letIn(host, "Ana");
+  await expect(guest.getByRole("status")).toHaveText(/^Couldn't connect to the host\. Trying again\./, {
+    timeout: 90_000,
+  });
+});
+
+test("everything works with only a keyboard, and focus can be seen", async ({ browser }) => {
+  const host = await openPage(browser, "host");
+  const link = await openFilm(host, "h264-aac.mkv");
+  const guest = await openPage(browser, "guest");
+  await guest.goto(link);
+  await tabTo(guest, "Your name");
+  await guest.keyboard.type("Ana");
+  await guest.keyboard.press("Enter");
+  await expect(host.getByText("Ana wants to join")).toBeVisible();
+  await tabTo(host, "Let in");
+  await host.keyboard.press("Enter");
+  await expectInRoom(guest);
+
+  await tabTo(guest, "Play");
+  await guest.keyboard.press("Space"); // The button's own key, which mustn't count twice
+  await expectPlaying(host);
+  await guest.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await guest.keyboard.press("Space");
+  await expect(host.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+
+  const before = await currentTime(host);
+  await guest.keyboard.press("ArrowRight");
+  await guest.keyboard.press("ArrowRight");
+  await expect.poll(() => currentTime(host)).toBeCloseTo(before + 20, 0);
+  await guest.keyboard.press("ArrowLeft");
+  await expect.poll(() => currentTime(host)).toBeCloseTo(before + 10, 0);
+  await tabTo(guest, "Position");
+  await guest.keyboard.press("ArrowRight"); // Once, not also as a shortcut
+  await expect.poll(() => currentTime(host)).toBeCloseTo(before + 20, 0);
+
+  const isMuted = () => guest.locator("video").evaluate((video: HTMLVideoElement) => video.muted);
+  await guest.keyboard.press("m");
+  expect(await isMuted()).toBe(true);
+  await guest.keyboard.press("f");
+  await expect.poll(() => guest.evaluate(() => document.fullscreenElement?.className)).toContain("player");
+  await guest.keyboard.press("f");
+  await expect.poll(() => guest.evaluate(() => document.fullscreenElement)).toBeNull();
+
+  await tabTo(guest, "Message");
+  await guest.keyboard.type("my film");
+  expect(await guest.getByRole("textbox", { name: "Message" }).inputValue()).toBe("my film");
+  expect(await isMuted()).toBe(true); // Typing an m or a space did nothing to the film
+  await expect(host.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await guest.keyboard.press("Enter");
+  await expect(host.getByRole("log")).toContainText("my film");
+});
+
+test("the controls go away while the film plays, and come back", async ({ browser }) => {
+  const { host } = await openRoomWith(browser, ["Ana"]);
+  const controls = host.locator(".controls");
+  await press(host, "Play");
+  await host.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(controls).toHaveCSS("opacity", "0", { timeout: 8000 });
+  await host.mouse.move(300, 300);
+  await expect(controls).toHaveCSS("opacity", "1");
+  await press(host, "Pause");
+  await host.waitForTimeout(3500);
+  await expect(controls).toHaveCSS("opacity", "1");
+});
+
+test("a tap on hidden controls only shows them", async ({ browser }) => {
+  const { host, link } = await openRoomWith(browser, ["Ana"]);
+  const context = await browser.newContext({
+    ...devices["iPad Pro 11 landscape"],
+    defaultBrowserType: undefined,
+  } as object);
+  const tablet = await context.newPage();
+  await askToJoin(tablet, link, "Bo");
+  await letIn(host, "Bo");
+  await expectInRoom(tablet);
+  await press(host, "Play");
+  await expect(tablet.locator(".controls")).toHaveCSS("opacity", "0", { timeout: 10_000 });
+  const box = (await tablet.getByRole("button", { name: "Pause" }).boundingBox())!;
+  await tablet.touchscreen.tap(box.x + 20, box.y + 20);
+  await expect(tablet.locator(".controls")).toHaveCSS("opacity", "1");
+  await expectPlaying(host);
+  await tablet.touchscreen.tap(box.x + 20, box.y + 20);
+  await expect(host.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+});
+
+test("every screen fits a phone 360 pixels wide, with chat below the film", async ({ browser }) => {
+  const small = (page: Page) => page.setViewportSize({ width: 360, height: 640 });
+  const host = await openPage(browser, "host", small);
+  await host.goto("/");
+  await expectFits(host);
+  await pick(host, fixture("h264-two-audio-subs.mkv"));
+  await expect(host.getByRole("region", { name: "h264-two" })).toBeVisible();
+  await expectFits(host);
+  const link = await openFilm(host, "h264-two-audio-subs.mkv", "H".repeat(30));
+  const guest = await openPage(browser, "guest", small);
+  await guest.goto(link);
+  await expectFits(guest);
+  await askToJoin(guest, link, "W".repeat(30));
+  await expect(host.getByText("wants to join")).toBeVisible();
+  await expectFits(host);
+  await expectFits(guest);
+  await letIn(host, "W".repeat(5));
+  await expectInRoom(guest);
+  await host.getByLabel("Subtitles", { exact: true }).selectOption({ label: "English (SRT)" });
+  await seekTo(host, 41);
+  await guest.getByRole("textbox", { name: "Message" }).fill("w".repeat(200));
+  await guest.getByRole("textbox", { name: "Message" }).press("Enter");
+  await expect(host.getByRole("log")).toContainText("www");
+  for (const page of [host, guest]) {
+    await page.getByText("Stats", { exact: true }).click();
+    await expectFits(page);
+    const film = (await page.locator("video").boundingBox())!;
+    const chat = (await page.getByRole("log").boundingBox())!;
+    expect(chat.y).toBeGreaterThan(film.y + film.height);
+  }
+});
+
+test("security headers are on every answer, and nothing comes from anywhere else", async ({ browser, baseURL }) => {
+  const { origin, host: server } = new URL(baseURL!);
+  const addresses: string[] = [];
+  const violations: string[] = [];
+  const watch = async (page: Page) => {
+    page.on("request", (request) => addresses.push(request.url()));
+    page.on("websocket", (socket) => addresses.push(socket.url()));
+    page.on("console", (message) => /Content Security Policy/.test(message.text()) && violations.push(message.text()));
+    page.on("response", (response) => {
+      if (response.url().startsWith(origin)) {
+        answers.push(response.allHeaders().then((headers) => ({ url: response.url(), headers })));
+      }
+    });
+  };
+  const answers: Promise<{ url: string; headers: Record<string, string> }>[] = [];
+  const host = await openPage(browser, "host", watch);
+  const link = await openFilm(host, "h264-ac3.mkv");
+  const guest = await openPage(browser, "guest", watch);
+  await askToJoin(guest, link, "Ana");
+  await letIn(host, "Ana");
+  await expectInRoom(guest);
+  await press(host, "Play");
+  await expectPlaying(guest);
+
+  const outside = addresses.filter((address) => !/^(blob|data):/.test(address) && new URL(address).host !== server);
+  expect(outside).toEqual([]);
+  expect(violations).toEqual([]);
+  const all = await Promise.all(answers);
+  expect(all.length).toBeGreaterThan(5);
+  for (const { url, headers } of all) {
+    expect(headers["content-security-policy"], url).toContain("default-src 'none'");
+    expect(headers["referrer-policy"], url).toBe("no-referrer");
+    expect(headers["x-content-type-options"], url).toBe("nosniff");
+  }
+});
+
+/** Presses Tab until something with this name has the focus, and checks that it can be seen. */
+async function tabTo(page: Page, name: string): Promise<void> {
+  for (let i = 0; i < 40; i++) {
+    await page.keyboard.press("Tab");
+    const focused = await page.evaluate(() => {
+      const element = document.activeElement as HTMLInputElement;
+      const label = element.getAttribute("aria-label") ?? element.labels?.[0]?.textContent ?? element.textContent;
+      return { label: label?.trim(), outline: getComputedStyle(element).outlineStyle };
+    });
+    if (focused.label === name) {
+      expect(focused.outline).toBe("solid");
+      return;
+    }
+  }
+  throw new Error(`Tab never got to ${name}`);
+}
+
+/** Checks that nothing sticks out sideways, also when the page hides it. */
+async function expectFits(page: Page): Promise<void> {
+  const outside = await page.evaluate(() =>
+    [...document.querySelectorAll("main *:not(.glow, .hidden-label, .tip, .wide *, option, svg *)")]
+      .filter((element) => {
+        const { left, right, width } = element.getBoundingClientRect();
+        return width > 0 && (left < -0.5 || right > innerWidth + 0.5);
+      })
+      .map(({ tagName, className }) => `${tagName}.${className}`),
+  );
+  expect(outside).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+}

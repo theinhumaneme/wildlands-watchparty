@@ -3,11 +3,7 @@ import { DENIED_WAIT } from "../../shared/constants";
 import type { ClosedReason, Decision, JoinRequest } from "../../shared/entry";
 
 export type EntryState =
-  | { at: "waiting" }
-  | { at: "approved" }
-  | { at: "denied"; retryAt: number }
-  | { at: "full" }
-  | { at: ClosedReason };
+  { at: "waiting" } | { at: "approved" } | { at: "denied"; retryAt: number } | { at: "full" } | { at: ClosedReason };
 
 /** A guest's side of getting into the room. */
 export class Entry {

@@ -1,20 +1,28 @@
 import { BlobSource } from "mediabunny";
 import { randomBytes, randomId } from "../../shared/bytes";
-import { SAVE_INTERVAL } from "../../shared/constants";
-import { isToHost, type Film, type Notice, type Person, type ToGuest } from "../../shared/control";
+import { FILM_LOW_WATER, SAVE_INTERVAL, STATS_INTERVAL } from "../../shared/constants";
+import { isToHost, type Film, type Notice, type Person, type Stats, type ToGuest } from "../../shared/control";
 import { isFromGuest, type FromHost } from "../../shared/entry";
 import { HOST_ID } from "../../shared/signaling";
+import { inBatches, type SubtitleLine, type Tracks } from "../../shared/tracks";
 import { parseJson } from "../../shared/validate";
 import { createSigningKeys, deriveSignalingKey, formatFragment, hashPublicKey } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
 import { deleteRoom, saveRoom, type SavedRoom } from "../crypto/store";
+import { describeSubtitles } from "../media/check";
+import { testVideo } from "../media/codec";
 import { FilmPlayer } from "../media/player";
+import { scanSubtitles } from "../media/scan";
+import { parseSubtitleFile } from "../media/subtitles";
 import { Authority } from "../room/authority";
+import { Chat } from "../room/chat";
 import { Follower, FOLLOW_INTERVAL } from "../room/follow";
+import { SubtitleLines } from "../room/lines";
 import { Lobby, type Member } from "../room/lobby";
-import { serveFilm } from "./film";
+import { drained, serveFilm } from "./film";
 import { Peer } from "./peer";
 import { Signaling } from "./signaling";
+import { readLink, Speed, videoStats } from "./stats";
 import { errorText, type HostSession, type OnStatus, type Status } from "./status";
 
 interface Connection {
@@ -23,7 +31,13 @@ interface Connection {
   control: RTCDataChannel;
   /** Whether it ever worked. */
   isOpen: boolean;
+  bytesSent: number;
+  /** What the guest last told us. */
+  stats?: Stats;
 }
+
+/** Subtitle files the host adds are numbered from here, after any that a film could have inside. */
+const FIRST_ADDED_TRACK = 1_000_000;
 
 /**
  * Runs the room: plays the file here, decides who gets in and where everyone is in the film, and serves the film.
@@ -48,6 +62,7 @@ export async function hostRoom(
     });
   let player = playerFor(file);
   await player.check();
+  await testVideo(player.videoKind);
 
   const roomId = saved?.roomId ?? randomId(16);
   const roomSecret = saved?.roomSecret ?? randomBytes(32);
@@ -71,22 +86,114 @@ export async function hostRoom(
     if (!isOver) {
       const { position } = room;
       const { approvedKeys } = lobby;
-      saveRoom({ roomId, roomSecret, keys, token, name, film, position, approvedKeys, savedAt: Date.now() }).catch(
-        (error: unknown) => console.warn("[host] this browser won't save the room", error),
+      const saved = { roomId, roomSecret, keys, token, name, film, position, approvedKeys, chat: chat.messages };
+      saveRoom({ ...saved, savedAt: Date.now() }).catch((error: unknown) =>
+        console.warn("[host] this browser won't save the room", error),
       );
     }
   };
 
-  const room = new Authority(film.filmId, player.duration, isSameFilm ? saved.position : 0, () => performance.now(), () => {
-    const { state } = room;
-    showState();
-    // Changing films sends the new state along with the film
-    if (state.filmId === film.filmId) {
-      sendToAll({ t: "state", state });
-      followNow();
+  const chat = new Chat(() => performance.now(), saved?.chat);
+  const say = (senderId: string, senderName: string, text: string) => {
+    const message = chat.add(senderId, senderName, text, Date.now());
+    if (message) {
+      onStatus({ chat: chat.messages });
+      sendToAll({ t: "chat", messages: [message] });
+      save();
     }
-    save();
-  });
+  };
+
+  let tracks: Tracks = { audio: [], subtitles: [], hostAudio: null, hostSubtitles: null };
+  let lines = new SubtitleLines();
+  let scanned = 0;
+  let stopScan = () => {};
+
+  const setTracks = (change: Partial<Tracks>) => {
+    tracks = { ...tracks, ...change };
+    onStatus({ tracks, audioPlaying: player.audioTrack, convertedAudio: player.convertedAudio });
+    sendToAll({ t: "tracks", film: film.filmId, tracks });
+  };
+  const addLines = (found: SubtitleLine[], progress: number) => {
+    lines.add(found);
+    scanned = progress;
+    onStatus({ scanned });
+    for (const batch of found.length > 0 ? inBatches(found) : [[]]) {
+      sendToAll({ t: "cues", film: film.filmId, lines: batch, scanned });
+    }
+  };
+  /** Lists the tracks of a new film, and starts looking for the subtitles inside it. */
+  const readTracks = async () => {
+    stopScan();
+    lines = new SubtitleLines();
+    scanned = 0;
+    const { filmId } = film;
+    const audio = await player.audioTracks();
+    if (filmId !== film.filmId || isOver) {
+      return;
+    }
+    setTracks({ audio, subtitles: [], hostAudio: player.audioTrack, hostSubtitles: null });
+    stopScan = scanSubtitles(
+      file,
+      room.position,
+      (found) =>
+        setTracks({
+          // After them come any that were added in the meantime
+          subtitles: [...describeSubtitles(found), ...tracks.subtitles],
+        }),
+      addLines,
+    );
+  };
+  const addSubtitles = async (added: File) => {
+    const found = parseSubtitleFile(added.name, await added.arrayBuffer());
+    if (found.length === 0) {
+      onStatus({ message: `No subtitles found in ${added.name}.`, error: true });
+      return;
+    }
+    const id = Math.max(FIRST_ADDED_TRACK, ...tracks.subtitles.map(({ id }) => id + 1));
+    addLines(
+      found.map((line) => ({ ...line, track: id })),
+      scanned,
+    );
+    setTracks({
+      subtitles: [...tracks.subtitles, { id, label: added.name.slice(0, 300), isSupported: true }],
+      hostSubtitles: id,
+    });
+    onStatus({ message: undefined, error: false });
+  };
+
+  const upload = new Speed();
+  let uploaded = 0;
+  const shareStats = async () => {
+    await Promise.all(
+      [...connections.values()].map(async (connection) => {
+        const { bytesSent } = await readLink(connection.peer.pc);
+        uploaded += Math.max(0, bytesSent - connection.bytesSent);
+        connection.bytesSent = bytesSent;
+      }),
+    );
+    upload.add(performance.now(), uploaded);
+    const guests = [...connections].flatMap(([id, { stats }]) => (stats ? [{ ...stats, id }] : []));
+    const stats = { people: [{ ...videoStats(video, follower), id: HOST_ID }, ...guests], upload: upload.perSecond };
+    onStatus({ stats });
+    sendToAll({ t: "stats", ...stats });
+  };
+
+  const room = new Authority(
+    film.filmId,
+    player.duration,
+    isSameFilm ? saved.position : 0,
+    () => performance.now(),
+    () => {
+      const { state } = room;
+      showState();
+      // Changing films sends the new state along with the film
+      if (state.filmId === film.filmId) {
+        sendToAll({ t: "state", state });
+        followNow();
+      }
+      save();
+    },
+  );
   const showState = () => onStatus({ wantPlaying: room.state.wantPlaying, waitingFor: room.state.waitingFor });
 
   /** Notes how someone's film is loading, and shows everyone. */
@@ -150,12 +257,15 @@ export async function hostRoom(
       () => lost(member, number),
     );
     const control = peer.pc.createDataChannel("control");
-    const connection: Connection = { number, peer, control, isOpen: false };
+    const connection: Connection = { number, peer, control, isOpen: false, bytesSent: 0 };
     connections.set(member.id, connection);
     serveFilm(peer.pc.createDataChannel("film"), () => ({ filmId: film.filmId, file }));
     control.onopen = () => {
       connection.isOpen = true;
       send(control, { t: "welcome", members: everyone(), you: member.id, film, state: room.state });
+      send(control, { t: "tracks", film: film.filmId, tracks });
+      inBatches(chat.messages).forEach((messages) => send(control, { t: "chat", messages }));
+      void sendAllLines(control);
     };
     control.onclose = () => lost(member, number);
     control.onmessage = ({ data }) => {
@@ -170,11 +280,29 @@ export async function hostRoom(
           return act(member.name, message.action);
         case "keep-playing":
           return keepPlaying(member.name);
+        case "chat":
+          return say(member.id, member.name, message.text);
+        case "stats":
+          connection.stats = message.stats;
+          return;
         case "status":
           return message.film === film.filmId ? report(member.id, message.status) : undefined;
       }
     };
     peer.offer();
+  };
+
+  /** Subtitles can be a few megabytes, so they're sent bit by bit to leave room for everything else. */
+  const sendAllLines = async (control: RTCDataChannel) => {
+    control.bufferedAmountLowThreshold = FILM_LOW_WATER;
+    const { filmId } = film;
+    for (const batch of inBatches(lines.all())) {
+      await drained(control);
+      if (film.filmId !== filmId) {
+        return;
+      }
+      send(control, { t: "cues", film: filmId, lines: batch, scanned });
+    }
   };
 
   /**
@@ -213,6 +341,7 @@ export async function hostRoom(
 
   const close = () => {
     timers.forEach(clearInterval);
+    stopScan();
     signaling.close();
     [...connections.keys()].forEach(disconnect);
     player.stop();
@@ -228,6 +357,7 @@ export async function hostRoom(
     const next = playerFor(nextFile);
     try {
       await next.check(); // If it can't be played, the current film stays
+      await testVideo(next.videoKind);
     } catch (error) {
       onStatus({ message: errorText(error), error: true });
       return;
@@ -245,6 +375,7 @@ export async function hostRoom(
     tell({ name, did: "film" });
     save();
     await player.start();
+    await readTracks();
   };
   const showFilm = () =>
     onStatus({
@@ -256,7 +387,11 @@ export async function hostRoom(
     });
 
   await player.start(room.position);
-  const timers = [setInterval(followNow, FOLLOW_INTERVAL), setInterval(save, SAVE_INTERVAL)];
+  const timers = [
+    setInterval(followNow, FOLLOW_INTERVAL),
+    setInterval(save, SAVE_INTERVAL),
+    setInterval(shareStats, STATS_INTERVAL),
+  ];
   const signaling = new Signaling(roomId, { t: "host", token }, sealer, {
     onReady: () => undefined,
     onSealed: (from, { body, key }) => {
@@ -281,11 +416,12 @@ export async function hostRoom(
     onStopped: (reason) => finish(reason === "replaced" ? "replaced" : "refused"),
   });
 
-  onStatus({ you: HOST_ID, requests: [] });
+  onStatus({ you: HOST_ID, requests: [], chat: chat.messages });
   showFilm();
   showState();
   showMembers();
   save();
+  await readTracks();
   return {
     link: `${location.origin}/r/${roomId}#${formatFragment({ roomSecret, hostKeyHash })}`,
     act: (action) => act(name, action),
@@ -295,6 +431,18 @@ export async function hostRoom(
     turnAway: (key) => lobby.turnAway(key),
     remove: (memberId) => lobby.remove(memberId),
     changeFilm,
+    addSubtitles,
+    chooseAudio: (choice) => {
+      if (typeof choice === "number") {
+        player.setAudio(choice).then(
+          () => setTracks({ hostAudio: player.audioTrack }),
+          (error: unknown) => onStatus({ message: errorText(error), error: true }),
+        );
+      }
+    },
+    chooseSubtitles: (choice) => choice !== "host" && setTracks({ hostSubtitles: choice }),
+    lines: () => lines,
+    say: (text) => say(HOST_ID, name, text),
     end: async () => {
       isOver = true;
       const peerIds = [...lobby.members, ...lobby.requests].flatMap(({ peerId }) => peerId ?? []);
