@@ -3,11 +3,14 @@ import { randomId } from "../../shared/bytes";
 import {
   BUFFER_AHEAD_SECONDS,
   CUES_IN_LINE,
+  FILM_CHUNK,
   LANES_MAX,
   PIECE,
   PRINTS_BATCH,
+  PRINTS_MAX_OPEN,
   SAVE_INTERVAL,
   STATS_INTERVAL,
+  SUBTITLE_FILE_MAX,
 } from "../../shared/constants";
 import { isToHost, type Film, type Notice, type Person, type Stats, type ToGuest } from "../../shared/control";
 import { isFromGuest, type FromHost } from "../../shared/entry";
@@ -16,7 +19,7 @@ import { inBatches, NO_DELAYS, tuned, type SubtitleLine, type Tracks, type Tunin
 import { parseJson } from "../../shared/validate";
 import { deriveSignalingKey, extendChain } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
-import { deleteRoom, saveRoom, type FilmSettings, type SavedRoom } from "../crypto/store";
+import { deleteRoom, saveRoom, whenMoved, type FilmSettings, type SavedRoom } from "../crypto/store";
 import { describeFilm, describeSubtitles, findOpening } from "../media/check";
 import { testVideo } from "../media/codec";
 import { FilmPlayer } from "../media/player";
@@ -54,6 +57,8 @@ interface Connection {
   stats?: Stats;
   /** Their requests for fingerprints, answered one at a time because each reads and hashes a lot of film. */
   printing: Promise<void>;
+  /** How many of those are waiting. */
+  prints: number;
   /** What we last told the guest about getting the film from others, as JSON. */
   shared?: string;
 }
@@ -113,6 +118,7 @@ export async function hostRoom(
       ...saved,
       hostKey: ownKey,
       approved: lobby.approved,
+      removed: lobby.removed,
       chat: chat.messages,
       tuning: hostTuning,
       film: showing ? { film: showing.film, position: room.position, settings } : lastFilm,
@@ -161,12 +167,12 @@ export async function hostRoom(
     if (!showing) {
       return;
     }
-    lines.add(found);
+    const added = lines.add(found);
     scanned = progress;
     onStatus({ scanned });
     for (const connection of connections.values()) {
       if (connection.linesOf === showing.film.filmId) {
-        void sendLines(connection, found);
+        void sendLines(connection, added);
       }
     }
   };
@@ -192,6 +198,10 @@ export async function hostRoom(
     );
   };
   const addSubtitles = async (added: File) => {
+    if (added.size > SUBTITLE_FILE_MAX) {
+      onStatus({ message: `${added.name} is too large for a subtitle file.`, error: true });
+      return;
+    }
     const found = parseSubtitleFile(added.name, await added.arrayBuffer());
     if (found.length === 0) {
       onStatus({ message: `No subtitles found in ${added.name}.`, error: true });
@@ -372,10 +382,12 @@ export async function hostRoom(
       isOpen: false,
       bytesSent: 0,
       printing: Promise.resolve(),
+      prints: 0,
     };
     connections.set(member.id, connection);
     const current = () => showing && { film: showing.film, source: servableFile(showing.file) };
-    serveFilm(peer.pc.createDataChannel("film"), current);
+    const all = { open: 0 };
+    serveFilm(peer.pc.createDataChannel("film"), current, undefined, { all });
     const openLane = (number: number) => {
       const drop = () => {
         connection.lanes.delete(number);
@@ -383,8 +395,9 @@ export async function hostRoom(
       };
       const lane: Peer = new Peer(iceServers, (signal) => send(control, { t: "lane", lane: number, signal }), drop);
       lane.pc.ondatachannel = ({ channel }) => {
+        lane.pc.ondatachannel = null; // One is enough
         channel.addEventListener("close", drop);
-        serveFilm(channel, current);
+        serveFilm(channel, current, undefined, { largest: FILM_CHUNK, all });
       };
       connection.lanes.set(number, lane);
       return lane;
@@ -449,9 +462,14 @@ export async function hostRoom(
           }
           return;
         case "prints":
+          if (connection.prints >= PRINTS_MAX_OPEN) {
+            return;
+          }
+          connection.prints++;
           connection.printing = connection.printing
             .then(() => sendPrints(control, message.film, message.batch))
-            .catch((error: unknown) => console.warn("[host] could not read the film", error));
+            .catch((error: unknown) => console.warn("[host] could not read the film", error))
+            .finally(() => connection.prints--);
           return;
         case "heir":
           lobby.setHeir(member.key, message.hash);
@@ -523,15 +541,16 @@ export async function hostRoom(
     },
     () => performance.now(),
     saved.approved,
+    saved.removed,
   );
 
   const chains = new Map<string, Promise<Mandate[] | null>>();
   let shared = "";
   /** Gives everyone here what they need to take over if this page closes, and tells the server who may. */
   const shareHeirs = () => {
-    const { approved, members } = lobby;
+    const { approved, removed, members } = lobby;
     const here = members.filter(({ id }) => connections.get(id)?.isOpen);
-    const next = JSON.stringify([approved, here.map(({ id }) => [id, connections.get(id)?.number])]);
+    const next = JSON.stringify([approved, removed, here.map(({ id }) => [id, connections.get(id)?.number])]);
     if (next === shared) {
       return;
     }
@@ -541,7 +560,7 @@ export async function hostRoom(
       const chainFor = chains.get(key) ?? extendChain(chain, keys.privateKey, roomId, key);
       chains.set(key, chainFor);
       const { control } = connections.get(id)!;
-      void chainFor.then((chain) => chain && send(control, { t: "deputy", chain, approved }));
+      void chainFor.then((chain) => chain && send(control, { t: "deputy", chain, approved, removed }));
     }
   };
   const makeHost = async (memberId: string) => {
@@ -586,16 +605,17 @@ export async function hostRoom(
       video,
       onError: (error) => onStatus({ message: error.message, error: true }),
     });
+    let opening: Film["opening"];
     try {
-      await player.check(before?.settings.hostAudio); // If it can't be played, the current film stays
-      await testVideo(player.videoKind);
+      // If it can't be played, the current film stays
+      const canPlay = player.check(before?.settings.hostAudio).then(() => testVideo(player.videoKind));
+      [opening] = await Promise.all([findOpening(file, video), canPlay]);
     } catch (error) {
       if (isLatest()) {
         onStatus({ message: errorText(error), error: true });
       }
       return;
     }
-    const opening = await findOpening(file, video);
     if (!isLatest()) {
       return;
     }
@@ -637,7 +657,10 @@ export async function hostRoom(
 
   const timers = [
     setInterval(followNow, FOLLOW_INTERVAL),
-    setInterval(save, SAVE_INTERVAL),
+    setInterval(
+      whenMoved(() => room.position, save),
+      SAVE_INTERVAL,
+    ),
     setInterval(shareStats, STATS_INTERVAL),
   ];
   const signaling = new Signaling(roomId, { t: "host", token }, sealer, {
@@ -646,6 +669,9 @@ export async function hostRoom(
       const message = parseJson(body, isFromGuest);
       if (message?.kind === "join") {
         lobby.ask(from, key, message);
+        if (lobby.requests.length === 1) {
+          void signaling.iceServers(); // Takes the server a while the first time, so before anyone is let in
+        }
       } else if (message) {
         const member = lobby.members.find(({ peerId }) => peerId === from);
         const connection = member && connections.get(member.id);

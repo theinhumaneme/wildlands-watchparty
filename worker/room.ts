@@ -44,7 +44,14 @@ const STUN_ONLY: IceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
 const TURN_LIFETIME_SECONDS = 6 * 60 * 60;
 /** How long the same credentials are given out, and how long asking for them may take, in milliseconds. */
 const TURN_REUSED_FOR = 60 * 60 * 1000;
-const TURN_LIMIT = 5000;
+const TURN_LIMIT = 2000;
+/**
+ * How many credentials are given out in a day, over all rooms, because anyone can open rooms and relays cost money. One
+ * more object that no room can have the name of keeps count.
+ */
+const TURN_PER_DAY = 200;
+const TURN_COUNTER = "relays";
+const DAY = 24 * 60 * 60 * 1000;
 
 /**
  * Introduces browsers to each other, without being able to read what they say. A socket has no peer ID until it says
@@ -65,13 +72,12 @@ export class Room extends DurableObject<Env> {
   override async fetch(): Promise<Response> {
     const { 0: client, 1: server } = new WebSocketPair();
     const sockets = this.ctx.getWebSockets();
-    // Those who never say who they are mustn't keep others out
-    const strangers = sockets.filter(
-      (socket) => !peerIdOf(socket) && Date.now() - Number(this.ctx.getTags(socket)[0]) > HELLO_LIMIT,
-    );
-    strangers.forEach((socket) => socket.close(1008, "Silent"));
-    const isFull = sockets.length - strangers.length >= SERVER_MAX_SOCKETS + SERVER_SPARE_SOCKETS;
+    const isFull = sockets.length - this.dropStrangers() >= SERVER_MAX_SOCKETS + SERVER_SPARE_SOCKETS;
     this.ctx.acceptWebSocket(server, [String(Date.now())]);
+    const checkAt = Date.now() + HELLO_LIMIT;
+    if (((await this.ctx.storage.getAlarm()) ?? Infinity) > checkAt) {
+      await this.ctx.storage.setAlarm(checkAt);
+    }
     if (isFull) {
       refuse(server, "busy");
     }
@@ -131,7 +137,7 @@ export class Room extends DurableObject<Env> {
       this.sendTo(HOST_ID, { t: "peer-gone", peerId });
     }
     if (!this.ctx.getWebSockets().some((other) => other !== socket)) {
-      await this.ctx.storage.setAlarm(Date.now() + Number(this.env.ROOM_LIFETIME ?? ROOM_LIFETIME));
+      await this.noteEmpty();
     }
   }
 
@@ -139,11 +145,56 @@ export class Room extends DurableObject<Env> {
     return this.webSocketClose(socket);
   }
 
-  /** The room has been empty for its whole lifetime, unless someone came back. */
+  /** Someone may have been silent for too long, or the room empty for its whole lifetime. */
   override async alarm(): Promise<void> {
-    if (this.ctx.getWebSockets().length === 0) {
-      await this.ctx.storage.deleteAll();
+    const sockets = this.ctx.getWebSockets();
+    if (sockets.length > this.dropStrangers()) {
+      if (sockets.some((socket) => !peerIdOf(socket))) {
+        await this.ctx.storage.setAlarm(Date.now() + HELLO_LIMIT);
+      }
+      return;
     }
+    const emptyAt = await this.ctx.storage.get<number>("emptyAt");
+    if (sockets.length > 0 || emptyAt === undefined) {
+      await this.noteEmpty();
+    } else if (Date.now() >= emptyAt + this.lifetime) {
+      await this.ctx.storage.deleteAll();
+    } else {
+      await this.ctx.storage.setAlarm(emptyAt + this.lifetime);
+    }
+  }
+
+  /** Counts credentials for all rooms. False once there have been enough today. */
+  async countRelay(): Promise<boolean> {
+    const today = Math.floor(Date.now() / DAY);
+    const { day, count } = (await this.ctx.storage.get<{ day: number; count: number }>("relays")) ?? {
+      day: 0,
+      count: 0,
+    };
+    const next = day === today ? count + 1 : 1;
+    if (next > TURN_PER_DAY) {
+      return false;
+    }
+    await this.ctx.storage.put("relays", { day: today, count: next });
+    return true;
+  }
+
+  private get lifetime(): number {
+    return Number(this.env.ROOM_LIFETIME ?? ROOM_LIFETIME);
+  }
+
+  private async noteEmpty(): Promise<void> {
+    await this.ctx.storage.put("emptyAt", Date.now());
+    await this.ctx.storage.setAlarm(Date.now() + this.lifetime);
+  }
+
+  /** Hangs up on those who never said who they are, so that they don't keep others out. Returns how many there were. */
+  private dropStrangers(): number {
+    const strangers = this.ctx
+      .getWebSockets()
+      .filter((socket) => !peerIdOf(socket) && Date.now() - Number(this.ctx.getTags(socket)[0]) >= HELLO_LIMIT);
+    strangers.forEach((socket) => socket.close(1008, "Silent"));
+    return strangers.length;
   }
 
   private isTooFast(socket: WebSocket): boolean {
@@ -256,6 +307,9 @@ export class Room extends DurableObject<Env> {
       return this.relays.servers;
     }
     try {
+      if (!(await this.env.ROOM.get(this.env.ROOM.idFromName(TURN_COUNTER)).countRelay())) {
+        throw new Error("too many today");
+      }
       const response = await fetch(
         `https://rtc.live.cloudflare.com/v1/turn/keys/${TURN_KEY_ID}/credentials/generate-ice-servers`,
         {

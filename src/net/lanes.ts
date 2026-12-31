@@ -5,9 +5,12 @@ import {
   LANE_PATIENCE_MIN,
   LANE_PAUSE,
   LANE_REST,
+  LANE_SILENT,
   LANE_SPACING,
   LANE_TRIES,
   LANES_FROM,
+  LANES_IN_ROOM,
+  LANES_KEPT,
   LANES_MAX,
   LANES_SETUP,
   PIECES_OPEN,
@@ -17,6 +20,7 @@ import type { ToHost } from "../../shared/control";
 import type { PeerSignal } from "../../shared/entry";
 import { collect, FilmReader } from "./film";
 import { Peer } from "./peer";
+import { Queue } from "./queue";
 
 /**
  * A guest's extra connections to the host. Browsers make a connection slow down for every lost packet, and over a long
@@ -56,11 +60,23 @@ export class Lanes {
     return this.wanted === undefined || (this.channels.length < this.wanted / 2 && !isLate);
   }
 
-  /** Opens as many as this distance needs, in milliseconds there and back. Nearby, the usual connection is enough. */
-  fit(roundTrip: number): void {
-    const count = roundTrip < LANES_FROM ? 0 : Math.min(LANES_MAX, Math.ceil(roundTrip / LANE_SPACING));
-    if (count > (this.wanted ?? -1)) {
+  /**
+   * Has as many as this distance needs, in milliseconds there and back. Nearby, the usual connection is enough. All
+   * guests together share what the host can handle.
+   */
+  fit(roundTrip: number, guests: number): void {
+    const most = Math.min(LANES_MAX, Math.floor(LANES_IN_ROOM / Math.max(guests, 1)));
+    const needed = (distance: number) =>
+      distance < LANES_FROM ? 0 : Math.min(most, Math.ceil(distance / LANE_SPACING));
+    const count = needed(roundTrip);
+    // The distance is never measured twice the same, which is no reason to close some and open them again
+    if (this.wanted === undefined || count > this.wanted || needed(roundTrip / LANES_KEPT) < this.wanted) {
       this.wanted = count;
+      for (const [lane, { peer, channel }] of [...this.lanes].slice(count)) {
+        this.lanes.delete(lane);
+        channel.onclose = null;
+        peer.close();
+      }
       this.onChange();
     }
     while (this.lanes.size < (this.wanted ?? 0) && performance.now() >= this.restsUntil) {
@@ -110,7 +126,7 @@ interface Lane {
 export class HostFilm {
   private main?: RTCDataChannel;
   private readonly lanes = new Map<RTCDataChannel, Lane>();
-  private readonly waiting: (() => void)[] = [];
+  private readonly queue = new Queue();
   /** What came over connections that are gone. */
   private receivedBefore = 0;
 
@@ -157,7 +173,7 @@ export class HostFilm {
         gone.abort();
       }
     }
-    this.wake();
+    this.queue.wake();
   }
 
   async fetch(start: number, end: number, signal: AbortSignal): Promise<Bytes> {
@@ -183,26 +199,30 @@ export class HostFilm {
   private async part(start: number, end: number, signal: AbortSignal): Promise<Bytes> {
     const done = new AbortController();
     const needed = AbortSignal.any([signal, done.signal]);
-    const asked = new Map<Lane, Promise<Bytes | Lane>>();
+    const asked = new Map<Lane, { answer: Promise<Bytes | Lane>; drop: AbortController }>();
+    let askedAt = 0;
     let refused = 0;
     const ask = (lane: Lane) => {
       lane.open++; // At once, because others are looking for one too
-      const answer = this.ask(lane, start, end, needed).catch((error: unknown) => {
-        const isLost = lane.gone.signal.aborted;
+      askedAt = performance.now();
+      const drop = new AbortController();
+      const answer = this.ask(lane, start, end, AbortSignal.any([needed, drop.signal])).catch((error: unknown) => {
+        const isLost = lane.gone.signal.aborted || drop.signal.aborted;
         if (signal.aborted || (!isLost && ++refused >= LANE_TRIES)) {
           throw error;
         }
         return lane; // Its connection is gone, or the host has too much to do for it
       });
       answer.catch(() => undefined); // May come after another
-      asked.set(lane, answer);
+      asked.set(lane, { answer, drop });
     };
     try {
       for (;;) {
         if (asked.size === 0) {
           await this.turn(needed, ask);
         }
-        const result = await Promise.race([...asked.values(), wait(this.patience)]);
+        const result = await Promise.race([...[...asked.values()].map(({ answer }) => answer), wait(this.patience)]);
+        signal.throwIfAborted();
         if (result instanceof Uint8Array) {
           return result;
         }
@@ -215,6 +235,10 @@ export class HostFilm {
         const other = this.free.find((lane) => !asked.has(lane));
         if (other) {
           ask(other);
+        } else if (performance.now() - Math.max(askedAt, ...[...asked.keys()].map(heardAt)) > LANE_SILENT) {
+          // Nothing at all comes any more, so the question may have got lost
+          asked.forEach(({ drop }) => drop.abort());
+          asked.clear();
         }
       }
     } finally {
@@ -224,15 +248,21 @@ export class HostFilm {
 
   private async ask(lane: Lane, start: number, end: number, signal: AbortSignal): Promise<Bytes> {
     const askedAt = performance.now();
+    const took = () => performance.now() - askedAt;
+    const learn = (time: number) => (lane.pace = lane.pace === null ? time : lane.pace * 0.8 + time * 0.2);
     try {
       const reading = lane.reader.read(start, end);
       const part = await collect(reading, end - start, AbortSignal.any([signal, lane.gone.signal]));
-      const took = performance.now() - askedAt;
-      lane.pace = lane.pace === null ? took : lane.pace * 0.8 + took * 0.2;
+      learn(took());
       return part;
+    } catch (error) {
+      if (signal.aborted && took() > (lane.pace ?? 0)) {
+        learn(took()); // Otherwise a silent one would look like the fastest, and be asked again and again
+      }
+      throw error;
     } finally {
       lane.open--;
-      this.wake();
+      this.queue.wake();
     }
   }
 
@@ -256,20 +286,16 @@ export class HostFilm {
 
   private async turn(signal: AbortSignal, use: (lane: Lane) => void): Promise<void> {
     for (;;) {
-      signal.throwIfAborted();
       const [lane] = this.free;
       if (lane) {
         return use(lane);
       }
-      await new Promise<void>((resolve) => this.waiting.push(resolve));
+      await this.queue.wait(signal);
     }
   }
-
-  /** Everyone waiting looks again whether it's their turn. */
-  private wake(): void {
-    this.waiting.splice(0).forEach((go) => go());
-  }
 }
+
+const heardAt = ({ reader }: Lane) => reader.heardAt;
 
 const byWait = (a: Lane, b: Lane) => (a.open + 1) * (a.pace ?? 1) - (b.open + 1) * (b.pace ?? 1);
 

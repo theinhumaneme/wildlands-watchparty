@@ -30,6 +30,10 @@ export const STUCK_AFTER = 15_000;
 export const FILM_MAX_REQUEST = 8 * 1024 * 1024;
 /** Film requests a guest may have open at once. */
 export const FILM_MAX_OPEN = 16;
+/** The same for one guest over all their connections. */
+export const FILM_MAX_OPEN_GUEST = 128;
+/** Batches of fingerprints that one guest can be waiting for. */
+export const PRINTS_MAX_OPEN = 32;
 /** Guests pass the film on in pieces of this size, and check each one. */
 export const PIECE = 256 * 1024;
 /** Pieces asked for at once from the host and from a guest, and read ahead of what's needed. */
@@ -65,6 +69,10 @@ export const HELP_REST = 60_000;
 export const LANES_FROM = 50;
 export const LANE_SPACING = 16;
 export const LANES_MAX = 16;
+/** The most of them for all guests together, because each costs the host some work. */
+export const LANES_IN_ROOM = 64;
+/** Some are closed only once the distance is this much shorter than what they were opened for. */
+export const LANES_KEPT = 0.6;
 export const LANE_REST = 10_000;
 /** How long the usual connection is kept free for setting them up, in milliseconds. */
 export const LANES_SETUP = 5000;
@@ -77,6 +85,8 @@ export const LANE_PAUSE = 200;
 /** Limits for how long such a part may take before it's asked for again over another, in milliseconds. */
 export const LANE_PATIENCE_MIN = 500;
 export const LANE_PATIENCE_MAX = 5000;
+/** After this long without anything from anyone, a part is asked for once more, in milliseconds. */
+export const LANE_SILENT = 10_000;
 /** The most that guests are told to get at once for opening a film, in bytes and in separate ranges. */
 export const OPENING_LIMIT = 16 * 1024 * 1024;
 export const OPENING_RANGES = 16;
@@ -105,6 +115,9 @@ export const SUBTITLE_LINE_MAX = 2000;
 export const CUES_BATCH_BYTES = 47 * 1024;
 /** Bytes of subtitles in line to be sent at any time, so that what keeps everyone together never waits long. */
 export const CUES_IN_LINE = 16 * 1024;
+/** Largest subtitle file, in bytes, and how much text there can be for one film, in characters. */
+export const SUBTITLE_FILE_MAX = 10 * 1024 * 1024;
+export const SUBTITLES_MAX = 30_000_000;
 /** Settings for sound and subtitles: `start` is the usual value, and `step` is what a button changes. */
 export const TUNING = {
   /** Seconds to play the sound later than the film says, or earlier if negative. */
@@ -125,6 +138,8 @@ export const SPEED_WINDOW = 5000;
 export const CONNECT_LIMIT = 20_000;
 /** How often the host saves the room, in milliseconds, and how long a saved room can be picked up again. */
 export const SAVE_INTERVAL = 5000;
+/** While the film stands still it's saved this often, so that it doesn't get old. */
+export const SAVE_IDLE_INTERVAL = 5 * 60 * 1000;
 export const SAVED_ROOM_LIFETIME = 24 * 60 * 60 * 1000;
 
 /** Room server limits. */

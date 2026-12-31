@@ -12,6 +12,7 @@ import {
   FILM_HIGH_WATER,
   FILM_LOW_WATER,
   FILM_MAX_OPEN,
+  FILM_MAX_OPEN_GUEST,
   FILM_MAX_REQUEST,
 } from "../../shared/constants";
 import { either, integer, object, parseJson, string, type Check } from "../../shared/validate";
@@ -62,6 +63,8 @@ export function serveFilm(
   current: () => { film: { filmId: string }; source: Servable } | undefined,
   /** Called with the size of everything that is sent. */
   onSent: (bytes: number) => void = () => undefined,
+  /** How much can be asked for at once, and what's open over all of this guest's connections. */
+  { largest = FILM_MAX_REQUEST, all = { open: 0 } }: { largest?: number; all?: { open: number } } = {},
 ): void {
   /** What's asked for and not sent or canceled yet. */
   const open = new Map<number, Reply>();
@@ -76,6 +79,8 @@ export function serveFilm(
     abort: AbortController;
     /** The start of it, until it's sent or canceled, so that no film is held for nothing. */
     first?: Promise<Bytes> | undefined;
+    /** Makes room for another request. */
+    release: () => void;
   }
   const reply = async (asked: Reply) => {
     const { r, source, start, end, abort } = asked;
@@ -106,6 +111,7 @@ export function serveFilm(
       const asked = open.get(request.cancel);
       if (asked) {
         asked.abort.abort();
+        asked.first?.then(asked.release, asked.release);
         asked.first = undefined;
         open.delete(request.cancel);
       }
@@ -113,16 +119,23 @@ export function serveFilm(
     }
     const { r, start } = request;
     const { film, source } = current() ?? {};
-    const end = Math.min(request.end, start + FILM_MAX_REQUEST, source?.size ?? 0);
-    if (!source || request.film !== film?.filmId || start >= end || open.size >= FILM_MAX_OPEN || open.has(r)) {
+    const end = Math.min(request.end, start + largest, source?.size ?? 0);
+    const isTooMuch = open.size >= FILM_MAX_OPEN || all.open >= FILM_MAX_OPEN_GUEST;
+    if (!source || request.film !== film?.filmId || start >= end || isTooMuch || open.has(r)) {
       channel.send(frame(r, FLAG_ERROR));
       return;
     }
     const abort = new AbortController();
     // Several can be on their way at once, but they're sent in order
     const first = source.bytes(start, Math.min(start + DISK_READ, end), abort.signal);
-    const asked: Reply = { r, source, start, end, abort, first };
+    let isHeld = true;
+    const release = () => {
+      all.open -= isHeld ? 1 : 0;
+      isHeld = false;
+    };
+    const asked: Reply = { r, source, start, end, abort, first, release };
     open.set(r, asked);
+    all.open++;
     first.catch(() => undefined); // Reported below
     // Someone passing the film on may have to get it first, which is no reason to give up on them
     let ticks = 0;
@@ -144,7 +157,12 @@ export function serveFilm(
           channel.send(frame(r, FLAG_ERROR));
         }
       })
-      .finally(() => open.get(r) === asked && open.delete(r));
+      .finally(() => {
+        release();
+        if (open.get(r) === asked) {
+          open.delete(r);
+        }
+      });
   });
 }
 

@@ -291,6 +291,13 @@ test.describe("room server", () => {
     expect(await (await open(baseURL!, roomId, host)).next()).toMatchObject({ t: "ready" });
   });
 
+  test("hangs up on someone who never says who they are", async ({ baseURL }) => {
+    const url = `${baseURL!.replace("http", "ws")}/api/rooms/${randomId(16)}`;
+    const socket = new WebSocket(url, { headers: { Origin: baseURL! } } as unknown as string[]);
+    const closed = new Promise<CloseEvent>((resolve) => (socket.onclose = resolve));
+    expect((await closed).reason).toBe("Silent");
+  });
+
   test("forgets a room some time after everyone has left", async ({ baseURL }) => {
     test.skip(!baseURL!.includes("localhost"), "A deployed server takes 24 hours");
     const roomId = randomId(16);

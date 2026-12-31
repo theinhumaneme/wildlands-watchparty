@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { DENIED_WAIT } from "../../shared/constants";
 import { isFromGuest, isFromHost, cleanName } from "../../shared/entry";
+import { mayHost } from "../../src/net/guest";
 import { Entry } from "../../src/room/entry";
 import { Lobby } from "../../src/room/lobby";
 
@@ -133,6 +134,17 @@ describe("the host's side", () => {
     expect(waiting()).toEqual(["Sam"]);
   });
 
+  it("remembers who was removed until they're let in again", () => {
+    ask("Sam");
+    lobby.letIn("sam");
+    lobby.remove(lobby.members[0]!.id);
+    expect(lobby.removed).toEqual(["sam"]);
+    ask("Sam", "sam-2");
+    expect(lobby.removed).toEqual(["sam"]);
+    lobby.letIn("sam");
+    expect(lobby.removed).toEqual([]);
+  });
+
   it("removes a member and makes them ask again", () => {
     ask("Sam");
     lobby.letIn("sam");
@@ -224,5 +236,21 @@ describe("message checks", () => {
   it("clean names people type", () => {
     expect(cleanName("  Sam \t  Lee\u202E ")).toBe("Sam Lee");
     expect(cleanName("x".repeat(50))).toHaveLength(40);
+  });
+});
+
+describe("mayHost", () => {
+  const room = { approved: [{ key: "alex", heir: null }], removed: ["sam"], hostKey: "kim" };
+  const chain = (...keys: string[]) => keys.map((pub) => ({ pub, sig: "" }));
+
+  it("turns down someone who was removed, and whoever they'd make the host", () => {
+    expect(mayHost(room, "sam", chain("creator", "sam"))).toBe(false);
+    expect(mayHost(room, "sams-friend", chain("creator", "sam", "sams-friend"))).toBe(false);
+  });
+
+  it("accepts everyone else, also those they had made the host before", () => {
+    expect(mayHost(room, "new", chain("creator", "new"))).toBe(true);
+    expect(mayHost(room, "kim", chain("creator", "sam", "kim"))).toBe(true);
+    expect(mayHost(room, "alex", chain("creator", "sam", "kim", "alex"))).toBe(true);
   });
 });

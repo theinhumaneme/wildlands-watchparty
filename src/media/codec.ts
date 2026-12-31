@@ -61,7 +61,8 @@ async function play(kind: VideoKind): Promise<boolean> {
         const buffer = source.addSourceBuffer(mime);
         buffer.onupdateend = () => source.readyState === "open" && source.endOfStream();
         buffer.appendBuffer(clip);
-        video.play().catch(reject);
+        // Some Safaris start nothing by themselves, not even a silent clip. That says nothing about the kind of video.
+        video.play().catch((error: Error) => (error.name === "NotAllowedError" ? resolve(true) : reject(error)));
       };
       const onFrame: VideoFrameRequestCallback = (_now, { mediaTime }) =>
         mediaTime > 0.1 ? resolve(true) : video.requestVideoFrameCallback(onFrame);

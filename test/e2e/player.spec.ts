@@ -80,3 +80,24 @@ async function expectPictureAndAudioTrack(page: Page): Promise<void> {
   expect(tracks).toBe(1);
   expectRightPicture(await measureSync(page, 3));
 }
+
+test("a browser that starts nothing by itself still plays once asked to", async ({ browser }) => {
+  // Like Safari with auto-play turned off, or on an iPhone that saves power, where even silent video needs a click
+  const page = await openPage(browser, "host", (page) =>
+    page.addInitScript(() => {
+      const play = HTMLMediaElement.prototype.play;
+      let clickedAt = -Infinity;
+      addEventListener("click", () => (clickedAt = performance.now()), true);
+      HTMLMediaElement.prototype.play = function () {
+        return performance.now() - clickedAt < 1000
+          ? play.call(this)
+          : Promise.reject(new DOMException("Not without a click", "NotAllowedError"));
+      };
+    }),
+  );
+  await openFilm(page, "h264-aac.mkv");
+  await expect(page.locator("#root video")).toHaveJSProperty("readyState", 4);
+  await expect(page.getByText(/can't play this film/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await expectPlaying(page);
+});

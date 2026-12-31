@@ -15,6 +15,7 @@ import { sha256, toBase64Url, type Bytes } from "../../shared/bytes";
 import type { Film } from "../../shared/control";
 import { collect, FilmReader, type Servable } from "./film";
 import { HostFilm } from "./lanes";
+import { Queue } from "./queue";
 
 /** Another guest who can pass on the film. */
 export interface Source {
@@ -79,7 +80,7 @@ export class FilmPieces implements Servable {
   private readonly unanswered = new Set<number>();
   private readonly prints = new Map<number, PromiseWithResolvers<readonly string[]>>();
   private readonly streams = new Map<ReadableStreamDefaultController<Uint8Array>, AbortController>();
-  private readonly waiting: (() => void)[] = [];
+  private readonly queue = new Queue();
   private count = 0;
   /** What `prepare` has asked for. */
   private opening: { start: number; end: number; bytes: Promise<Bytes> }[] = [];
@@ -359,8 +360,7 @@ export class FilmPieces implements Servable {
 
   private async turn(from: { open: number }, limit: number, signal: AbortSignal): Promise<void> {
     while (from.open >= limit) {
-      await new Promise<void>((resolve) => this.waiting.push(resolve));
-      signal.throwIfAborted();
+      await this.queue.wait(signal);
     }
     from.open++;
   }
@@ -368,7 +368,7 @@ export class FilmPieces implements Servable {
   /** Everyone waiting looks again whether it's their turn. */
   private nextTurn(from: { open: number }): void {
     from.open--;
-    this.waiting.splice(0).forEach((go) => go());
+    this.queue.wake();
   }
 }
 

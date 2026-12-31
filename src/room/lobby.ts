@@ -43,12 +43,18 @@ export class Lobby {
     private readonly now: () => number,
     /** Everyone who was let in before, by this host or an earlier one. */
     approved: readonly Approved[] = [],
+    private banned: readonly string[] = [],
   ) {
     this.heirs = new Map(approved.map(({ key, heir }) => [key, heir]));
   }
 
   get approved(): Approved[] {
     return [...this.heirs].slice(0, HEIRS_MAX).map(([key, heir]) => ({ key, heir }));
+  }
+
+  /** The keys of those who were put out and not let in again, so that nobody accepts them as the host. */
+  get removed(): string[] {
+    return [...this.banned];
   }
 
   heirOf(key: string): string | null {
@@ -113,6 +119,7 @@ export class Lobby {
     const member = this.inRoom.get(memberId);
     if (member) {
       this.heirs.delete(member.key);
+      this.banned = [...this.banned, member.key].slice(-HEIRS_MAX);
       if (member.peerId) {
         this.events.removed(member.peerId);
       }
@@ -156,6 +163,7 @@ export class Lobby {
     member ??= { id: randomId(8), name, key, peerId };
     Object.assign(member, { name, peerId });
     this.heirs.set(key, this.heirOf(key));
+    this.banned = this.banned.filter((other) => other !== key);
     this.inRoom.set(member.id, member);
     this.events.answer(peerId, nonce, "approved");
     this.events.connect(member);

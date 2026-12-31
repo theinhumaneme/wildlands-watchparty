@@ -19,12 +19,12 @@ import {
   type ToHost,
 } from "../../shared/control";
 import { isFromHost, type FromGuest } from "../../shared/entry";
-import { HOST_ID } from "../../shared/signaling";
+import { HOST_ID, type Mandate } from "../../shared/signaling";
 import { chosen, type Choice, type Tracks, tuned, type OwnTuning } from "../../shared/tracks";
 import { parseJson } from "../../shared/validate";
 import { deriveSignalingKey, exportPublicKey } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
-import { deleteRoom, saveRoom, type SavedRoom } from "../crypto/store";
+import { deleteRoom, saveRoom, whenMoved, type SavedRoom } from "../crypto/store";
 import { testVideo } from "../media/codec";
 import { FilmPlayer } from "../media/player";
 import { withMessages } from "../room/chat";
@@ -212,7 +212,7 @@ export async function joinRoom(
   const forgetRoom = () => {
     messages = [];
     onStatus({ chat: undefined });
-    save({ isIn: false, chain: [], approved: [], chat: [], film: undefined });
+    save({ isIn: false, chain: [], approved: [], removed: [], chat: [], film: undefined });
   };
   const deleteSaved = () => {
     room.isIn = false;
@@ -238,7 +238,13 @@ export async function joinRoom(
 
   const timers = [
     setInterval(claim, 1000),
-    setInterval(() => room.isIn && entry.asksAgain && save(), SAVE_INTERVAL),
+    setInterval(
+      whenMoved(
+        () => video.currentTime,
+        () => room.isIn && entry.asksAgain && save(),
+      ),
+      SAVE_INTERVAL,
+    ),
     setInterval(followNow, FOLLOW_INTERVAL),
     setInterval(() => showing && speed.add(performance.now(), showing.reader.received), FOLLOW_INTERVAL),
     setInterval(() => void sendStats(), STATS_INTERVAL),
@@ -484,7 +490,7 @@ export async function joinRoom(
           // Some browsers have an idea of the distance already. It can be too high, so only a long one counts.
           void readLink(peer.pc).then(({ roundTrip }) => {
             if (roundTrip && roundTrip > FAR_FOR_SURE) {
-              current.lanes.fit(roundTrip);
+              current.lanes.fit(roundTrip, members.length - 1);
             }
           });
         });
@@ -499,7 +505,7 @@ export async function joinRoom(
     switch (message?.t) {
       case "pong":
         from.clock.addPing(message.sentAt, message.hostTime, performance.now());
-        from.lanes.fit(from.clock.roundTrip);
+        from.lanes.fit(from.clock.roundTrip, members.length - 1);
         return followNow();
       case "welcome": {
         const { film } = message;
@@ -545,7 +551,7 @@ export async function joinRoom(
           ? showing.reader.addPrints(message.batch, message.prints)
           : undefined;
       case "deputy":
-        return save({ chain: message.chain, approved: message.approved });
+        return save({ chain: message.chain, approved: message.approved, removed: message.removed ?? [] });
       case "stats":
         return onStatus({ stats: { people: message.people, upload: message.upload } });
       case "tracks":
@@ -576,7 +582,9 @@ export async function joinRoom(
     onStatus({ chat: messages });
   }
   const signalingKey = await deriveSignalingKey(secrets.roomSecret, roomId);
-  const sealer = new Sealer(roomId, signalingKey, keys, secrets.hostKeyHash);
+  const sealer = new Sealer(roomId, signalingKey, keys, secrets.hostKeyHash, undefined, (key, chain) =>
+    mayHost(room, key, chain),
+  );
   const signaling = new Signaling(roomId, { t: "guest" }, sealer, {
     // The server gave us a new ID, or the host is back: either way the host needs to hear from us again
     onReady: (isHostOnline) => {
@@ -678,6 +686,16 @@ export async function joinRoom(
     resume: followNow,
     close,
   };
+}
+
+/**
+ * Whether this may be the host, as far as this person knows. Someone who was removed may still have permission from
+ * before that, also to make others the host. Whoever was let in or the host at that time is fine.
+ */
+export function mayHost(room: Pick<SavedRoom, "approved" | "removed" | "hostKey">, key: string, chain: Mandate[]) {
+  const { approved, removed = [], hostKey } = room;
+  const isKnown = key === hostKey || approved.some((other) => other.key === key);
+  return !removed.includes(key) && (isKnown || !chain.some(({ pub }) => removed.includes(pub)));
 }
 
 function whenOpen(channel: RTCDataChannel, action: (channel: RTCDataChannel) => void): void {

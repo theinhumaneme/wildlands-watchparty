@@ -33,6 +33,8 @@ export class Sealer {
     private readonly creatorKeyHash?: Bytes,
     /** Goes along with everything a host says, unless they created the room. */
     private readonly chain?: Mandate[],
+    /** Can still turn down a host whose chain is valid. */
+    private readonly accepts: (key: string, chain: Mandate[]) => boolean = () => true,
   ) {}
 
   async seal(from: string, to: string, body: string): Promise<Sealed> {
@@ -90,7 +92,7 @@ export class Sealer {
     if (!this.validChains.has(text) && (await isValidChain(chain, this.creatorKeyHash, this.roomId, pub))) {
       this.validChains.add(text);
     }
-    return this.validChains.has(text);
+    return this.validChains.has(text) && this.accepts(pub, chain);
   }
 
   private signedText(from: string, to: string, seq: number, body: string): string {

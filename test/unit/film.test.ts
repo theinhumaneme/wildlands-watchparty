@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FILM_HIGH_WATER, FILM_MAX_OPEN, FILM_MAX_REQUEST } from "../../shared/constants";
+import { FILM_HIGH_WATER, FILM_MAX_OPEN, FILM_MAX_OPEN_GUEST, FILM_MAX_REQUEST } from "../../shared/constants";
 import { FilmReader, parseFilmRequest, servableFile, serveFilm } from "../../src/net/film";
 
 /** One end of an in-memory data channel. Messages arrive in order, and count as waiting to be sent until they do. */
@@ -116,6 +116,47 @@ describe("film channel", () => {
       ask({ r, film: "film", start: 0, end: 1 });
     }
     await expect.poll(() => host.sent.map(flagsOf)).toEqual([2]);
+  });
+
+  it("limits what one guest has open over all their connections, and forgets what they cancel", async () => {
+    const all = { open: 0 };
+    const channels = Array.from({ length: 10 }, () => {
+      const host = new FakeChannel();
+      host.other = new FakeChannel();
+      serveFilm(
+        host as unknown as RTCDataChannel,
+        () => ({ film: { filmId: "film" }, source: { size: 1e9, bytes: () => new Promise(() => undefined) } }),
+        undefined,
+        { all },
+      );
+      return host;
+    });
+    const say = (host: FakeChannel, message: object) =>
+      host.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) }));
+    channels.forEach((host) => {
+      for (let r = 0; r < FILM_MAX_OPEN; r++) {
+        say(host, { r, film: "film", start: 0, end: 10 });
+      }
+    });
+    expect(all.open).toBe(FILM_MAX_OPEN_GUEST);
+    expect(flagsOf(channels.at(-1)!.sent[0])).toBe(2);
+  });
+
+  it("makes room again once a canceled part has been read", async () => {
+    const all = { open: 0 };
+    const host = new FakeChannel();
+    host.other = new FakeChannel();
+    serveFilm(
+      host as unknown as RTCDataChannel,
+      () => ({ film: { filmId: "film" }, source: servableFile(new Blob([content])) }),
+      undefined,
+      { all },
+    );
+    for (const message of [{ r: 1, film: "film", start: 0, end: 1e6 }, { cancel: 1 }]) {
+      host.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(message) }));
+    }
+    expect(all.open).toBe(1);
+    await expect.poll(() => all.open).toBe(0);
   });
 
   it("finishes a read over the next connection when one is lost", async () => {

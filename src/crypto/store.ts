@@ -1,4 +1,4 @@
-import { SAVED_ROOM_LIFETIME } from "../../shared/constants";
+import { SAVE_IDLE_INTERVAL, SAVED_ROOM_LIFETIME } from "../../shared/constants";
 import type { Approved, ChatMessage, Film } from "../../shared/control";
 import type { Mandate } from "../../shared/signaling";
 import type { SubtitleLine, SubtitleTrack, Tracks, Tuning } from "../../shared/tracks";
@@ -32,6 +32,8 @@ export interface SavedRoom {
   /** Why this person may host the room. Empty until a host has allowed it. */
   chain: Mandate[];
   approved: Approved[];
+  /** The public keys of those who were put out and not let in again. */
+  removed?: string[];
   chat: readonly ChatMessage[];
   tuning: Tuning;
   /** The last film this person showed as the host. */
@@ -47,6 +49,19 @@ export async function saveRoom(room: SavedRoom): Promise<void> {
   } catch (error) {
     console.warn("[store] this browser won't save the room", error);
   }
+}
+
+/** Saves only once the film has moved on, or after a while. */
+export function whenMoved(position: () => number, save: () => unknown): () => void {
+  let last: number | undefined;
+  let savedAt = -Infinity;
+  return () => {
+    if (position() !== last || performance.now() - savedAt >= SAVE_IDLE_INTERVAL) {
+      last = position();
+      savedAt = performance.now();
+      save();
+    }
+  };
 }
 
 export async function deleteRoom(roomId: string): Promise<void> {

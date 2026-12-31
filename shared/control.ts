@@ -114,7 +114,7 @@ export type ToGuest =
   /** Subtitles found so far. `scanned` is how much of the film has been searched, from 0 to 1. */
   | { t: "cues"; film: string; lines: SubtitleLine[]; scanned: number }
   /** What this guest needs to take over if the host goes: why they may, and everyone who has been let in. */
-  | { t: "deputy"; chain: Mandate[]; approved: Approved[] }
+  | { t: "deputy"; chain: Mandate[]; approved: Approved[]; removed?: string[] | undefined }
   /** Whom to get the film from, best first and before the host, and who may get it from the receiver. */
   | { t: "share"; from: string[]; to: string[] }
   | { t: "peer"; from: string; link: number; signal: PeerSignal }
@@ -213,6 +213,7 @@ export const isToGuest: Check<ToGuest> = either(
     t: literal("deputy"),
     chain: isChain,
     approved: array(object({ key: string(200, 1), heir: orNone(string(43, 43)) }), HEIRS_MAX),
+    removed: optional(array(string(200, 1), HEIRS_MAX)),
   }),
   object({ t: literal("share"), from: array(id, ROOM_SIZE), to: array(id, ROOM_SIZE) }),
   object({ t: literal("peer"), from: id, link: integer, signal: isPeerSignal }),
