@@ -1,13 +1,15 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = 8799;
+/** Set SITE to test a deployed address instead of this code. */
+const site = process.env.SITE;
 
 export default defineConfig({
   testDir: "test/e2e",
   timeout: 90_000,
   workers: 4,
   fullyParallel: true,
-  use: { baseURL: `http://localhost:${port}` },
+  use: { baseURL: site ?? `http://localhost:${port}` },
   projects: [
     {
       name: "chrome",
@@ -34,7 +36,7 @@ export default defineConfig({
     },
     { name: "webkit", testMatch: "player.spec.ts", use: devices["Desktop Safari"] },
   ],
-  webServer: {
+  webServer: site ? undefined : {
     command: `npx vite build && npx wrangler dev --port ${port}`,
     port,
     reuseExistingServer: true,

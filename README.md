@@ -51,7 +51,8 @@ Log in once with `npx wrangler login`, then:
 npm run deploy
 ```
 
-It goes to `https://wildlands.<your-subdomain>.workers.dev`.
+It goes to https://wildlands.theinhumaneme.workers.dev. To check a deployed site with the browser tests, set `SITE` to its
+address: `SITE=https://… npm run test:e2e`.
 
 ## Relay
 
