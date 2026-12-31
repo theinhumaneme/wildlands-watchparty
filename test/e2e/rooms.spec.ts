@@ -14,6 +14,7 @@ import {
   pickFilm,
   requestFrom,
   seekTo,
+  remove,
 } from "./room";
 
 const FILM = "h264-aac.mkv";
@@ -148,7 +149,7 @@ test("the host can make someone else the host, and get it back", async ({ browse
   await expect(requestFrom(host, "Cy")).toHaveCount(0);
   await letIn(ana, "Cy");
   await expectInRoom(cy);
-  await press(ana, "Remove Bo");
+  await remove(ana, "Bo");
   await expect(bo.getByRole("status")).toHaveText("The host removed you from the room.");
 
   await makeHost(ana, "Hana");
@@ -250,7 +251,7 @@ test("someone who was removed has to ask a new host too, even one who hadn't hea
       }
     };
   });
-  await press(host, "Remove Bo");
+  await remove(host, "Bo");
   await expect(bo.getByRole("status")).toHaveText("The host removed you from the room.");
   await makeHost(host, "Ana");
   await expect(role(ana)).toHaveText("Ana Host");

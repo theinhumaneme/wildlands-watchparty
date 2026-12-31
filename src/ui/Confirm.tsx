@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 interface ConfirmProps {
   children: string;
   /** Says more than `children` for screen readers, if that's too short on its own. */
   label?: string;
-  question: string;
+  question: ReactNode;
   yes: string;
   className?: string;
   onYes: () => void;
@@ -17,7 +17,7 @@ export function Confirm({ children, label, question, yes, className, onYes }: Co
     <div className="card" role="group" aria-label={label ?? children}>
       <span>{question}</span>
       <button
-        className={className === "danger" ? "danger" : "main"}
+        className={className?.includes("danger") ? "danger" : "main"}
         onClick={() => {
           setIsAsking(false);
           onYes();

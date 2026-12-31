@@ -94,5 +94,15 @@ export function useRoom(video: RefObject<HTMLVideoElement | null>) {
     [video],
   );
 
-  return { session, status, started, enter };
+  /** Back to where the name is asked for. */
+  const leave = useCallback(() => {
+    entries.current++; // Whatever still comes in is from a room we've left
+    opened.current?.close();
+    opened.current = undefined;
+    setSession(undefined);
+    setStatus({});
+    setStarted(false);
+  }, []);
+
+  return { session, status, started, enter, leave };
 }
