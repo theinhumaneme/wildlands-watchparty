@@ -37,7 +37,9 @@
 }
 body {
   margin: 0;
-  overflow-x: clip;
+}
+#root {
+  overflow-x: clip; /* The glow reaches past the edges of a phone */
 }
 main {
   position: relative;
@@ -387,11 +389,16 @@ main:has(.player-area[hidden]):not(:has(.welcome, .join, .side)) .status:not(:em
 .glow {
   position: absolute;
   z-index: -1;
-  inset: -4% -3% 4%;
-  width: 106%;
-  height: 100%;
-  filter: blur(3.5rem) saturate(1.5);
+  /* With its soft edge, which is a tenth on every side */
+  top: -16.5%;
+  left: -16.25%;
+  width: 132.5%;
+  height: 125%;
   opacity: 0.4;
+  pointer-events: none;
+}
+.glow.sharp {
+  filter: blur(3.5rem) saturate(1.5);
 }
 .picture {
   position: relative;

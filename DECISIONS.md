@@ -146,7 +146,7 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
 - **More than the "plain dark layout" in the spec.** The owner asked for a better look. Colors and fonts are still in one
   file, `src/ui/theme.css`. There are no added libraries, fonts or outside files.
 - **The glow behind the film** is a 32 × 18 pixel copy of the picture, taken 2–3 times a second. It stops in fullscreen and in
-  hidden tabs.
+  hidden tabs. The copy itself is blurred. As a style, the blur was done again for every frame of the film.
 - **The controls fade after 3 seconds** while the film plays, except on narrow screens, where they're below it. On a
   touchscreen the first tap only brings them back.
 - **Fullscreen shows only the film.** The bar goes after 3 seconds, also when paused, and tracks open from a button in it.
@@ -160,6 +160,16 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
   default. The film plays from the start, and a seek outside what's loaded shows a message to use Chrome or Safari.
   Relabeling the frames was tried and doesn't work. The codec test
   doesn't notice this.
+
+## Speed
+
+`test/e2e/bench.spec.ts` measures the app, and its first lines say how to run it. On the build machine:
+
+- **Fixed: the first page downloaded everything for playing films**, 227 kB. Now it's 73 kB, and the rest follows right after.
+- **Fixed: the blur of the glow** was about a third of the graphics work while a film plays. Now it can't be measured.
+- **Fine as they are:** a film starts in 0.2–0.3 seconds, also with converted sound. Playing keeps the page's main thread 1–4%
+  busy, for a host with nine guests too. A 36 Mbps film goes to one guest at about 350 Mbps. Subtitles in an 800 MB film are
+  found in 2 to 2.5 seconds. Nothing here is slow enough for WebAssembly of our own to help.
 
 ## Reused code
 
