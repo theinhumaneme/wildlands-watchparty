@@ -34,9 +34,12 @@ export function PickFilm({ lastFilm, onPick }: { lastFilm: Status["lastFilm"]; o
         }
       }}
     >
+      <p className="sign">What are we watching tonight?</p>
       <FileField className="drop" onPick={onPick}>
-        <Icon name="film" />
-        <strong>Choose a film</strong>
+        <strong>
+          <Icon name="film" />
+          Choose a film
+        </strong>
         <span>or drop it here. MP4 or MKV file.</span>
       </FileField>
       {lastFilm && (

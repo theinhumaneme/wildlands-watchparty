@@ -26,7 +26,7 @@ export function Join({ roomId, secrets, enter }: { roomId: string; secrets: Link
   }, [roomId]);
 
   return (
-    <div className="dusk invitation">
+    <div className="scenery dusk invitation">
       <h2>{isBack ? "Welcome back" : "You're invited to a movie night"}</h2>
       <p>
         {isBack
@@ -34,7 +34,7 @@ export function Join({ roomId, secrets, enter }: { roomId: string; secrets: Link
           : "Enter your name, and the host lets you in."}
       </p>
       <form
-        className="name-bar"
+        className="name-bar ticket"
         onSubmit={(event) => {
           event.preventDefault();
           if (cleaned) {

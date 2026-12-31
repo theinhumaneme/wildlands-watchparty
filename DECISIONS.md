@@ -151,8 +151,12 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
   touchscreen the first tap only brings them back.
 - **Fullscreen shows only the film.** The bar goes after 3 seconds, also when paused, and tracks open from a button in it.
 - **The invite link is copied by a button** and isn't shown, unless the browser refuses to copy it.
-- **The map lines** in a room without a film are drawn by `scripts/make-contours.mjs`, and the mountains on the first page
-  and invitations by `scripts/make-dusk.mjs`. The first page shows a real screenshot.
+- **The look:** a cinema at a campsite. `scripts/make-dusk.mjs` paints the sunset and the pines, `Campfire.tsx` draws the
+  people and the lookout, invitations and requests are tickets, and a
+  room without a film has a bedsheet between the pines and its own people by the fire. While a
+  film plays and nobody moves, everything around it goes dim. The first page shows a real screenshot.
+- **Fonts:** Caprasimo for titles and National Park for the rest, both under the Open Font License. They come from
+  Fontsource at build time and are served from the site itself, so no other server hears about a visit.
 - **Phones have no volume slider**, only mute. iPhones don't let a page change the volume.
 
 ## Known browser limits

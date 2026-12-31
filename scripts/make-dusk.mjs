@@ -8,7 +8,7 @@ const images = await page.evaluate(() => {
   const [W, H] = [2560, 1440];
   const SUN = [1090, 800, 104];
   const TOWER = [1512, 940]; // Where the lookout in Campfire.tsx stands
-  const PAGE = "#0b100e";
+  const PAGE = "#140d1b";
   let seed = 41;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const canvasOf = (width, height) => {
@@ -155,7 +155,7 @@ const images = await page.evaluate(() => {
     }
   });
   c.fillStyle = gradient(c, 1290, H, [
-    [0, "#0b100e00"],
+    [0, "#140d1b00"],
     [1, PAGE],
   ]);
   c.fillRect(0, 1290, W, H);

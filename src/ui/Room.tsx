@@ -2,6 +2,7 @@ import { useEffect, useState, type RefObject } from "react";
 import { isPhoneOrTablet } from "../device";
 import type { HostSession, RoomSession, Status } from "../net/status";
 import { AdvancedInfo } from "./AdvancedInfo";
+import { Campfire } from "./Campfire";
 import { Chat } from "./Chat";
 import { Confirm } from "./Confirm";
 import { FileField } from "./FileField";
@@ -33,12 +34,14 @@ export function Room({ video, session, status, started }: RoomProps) {
         <a className="button main" href="/">
           Start another room
         </a>
+        <Outside />
       </div>
     );
   }
   const requests = isIn && host && <Requests status={status} host={host} />;
   return (
     <>
+      {started && !members && !film && <Outside />}
       {started && <StatusLine status={status.message ? status : { message: entryText(status) }} />}
       {session?.isHost === false && <AskAgain entry={status.entry} ask={session.askAgain} />}
       {isIn && <YourRole name={members.find(({ id }) => id === you)?.name} isHost={host !== undefined} />}
@@ -47,15 +50,34 @@ export function Room({ video, session, status, started }: RoomProps) {
           {film && requests}
         </Player>
         {isIn && !film && (
-          <section className="stage panel" aria-label="Film">
+          <section className="stage" aria-label="Film">
             {requests}
-            {host ? (
-              <PickFilm lastFilm={status.lastFilm} onPick={host.pickFilm} />
-            ) : (
-              <p>
-                <bdi>{members[0]?.name}</bdi> hasn't picked a film yet.
-              </p>
-            )}
+            <div className="sheet">
+              <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">
+                <linearGradient id="cloth" x2="0" y2="1">
+                  <stop stopColor="#e3c3a3" />
+                  <stop offset=".55" stopColor="#f5dfbd" />
+                  <stop offset="1" stopColor="#ffebc6" />
+                </linearGradient>
+                <path className="rope" d="M1 1.5L-200-8M99 1.5L300-8" />
+                <path
+                  className="cloth"
+                  d="M0 0Q50 5 100 0Q98.6 30 100 59Q91 60.6 82 59.2T63 59.6T44 59.1T22 59.8T0 59Q1.4 30 0 0Z"
+                />
+                <path className="folds" d="M2 2Q8 20 4 46M98 2Q92 20 96 46M9 1.6Q12 12 10 24M91 1.6Q88 12 90 24" />
+              </svg>
+              {host ? (
+                <PickFilm lastFilm={status.lastFilm} onPick={host.pickFilm} />
+              ) : (
+                <>
+                  <p className="sign">
+                    <bdi>{members[0]?.name}</bdi> hasn't picked a film yet.
+                  </p>
+                  <p>Good time to get the popcorn.</p>
+                </>
+              )}
+            </div>
+            <Campfire people={members.length} />
           </section>
         )}
         {session && (members || status.chat) && (
@@ -87,6 +109,13 @@ export function Room({ video, session, status, started }: RoomProps) {
     </>
   );
 }
+
+/** The camp behind pages where there's only something to wait for or to read. */
+const Outside = () => (
+  <div className="scenery outside">
+    <Campfire />
+  </div>
+);
 
 function Requests({ status: { requests = [] }, host }: { status: Status; host: HostSession }) {
   return (

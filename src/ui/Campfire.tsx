@@ -13,35 +13,34 @@ const Arm = ({ side, x, y }: { side: 1 | -1; x: number; y: number }) => (
   </g>
 );
 
-const Friend = ({
-  i,
-  x,
-  y,
-  size,
-  children,
-}: {
+interface FriendProps {
+  /** Which person this is, of how many. */
   i: number;
+  of: number;
   x: number;
   y: number;
   size: number;
   children: ReactNode;
-}) => (
-  <g transform={`translate(${x} ${y}) scale(${size})`}>
-    <g
-      className="friend"
-      style={
-        {
-          color: `var(--person-${i})`,
-          "--hair": HAIR[i % HAIR.length],
-          "--skin": SKIN[i % SKIN.length],
-          "--wait": `${-i * 0.73}s`,
-        } as CSSProperties
-      }
-    >
-      {children}
+}
+
+const Friend = ({ i, of, x, y, size, children }: FriendProps) =>
+  i < of && (
+    <g className="seat" transform={`translate(${x} ${y}) scale(${size})`}>
+      <g
+        className="friend"
+        style={
+          {
+            color: `var(--person-${i})`,
+            "--hair": HAIR[i % HAIR.length],
+            "--skin": SKIN[i % SKIN.length],
+            "--wait": `${-i * 0.73}s`,
+          } as CSSProperties
+        }
+      >
+        {children}
+      </g>
     </g>
-  </g>
-);
+  );
 
 /** Across the fire, so it lights their faces. */
 const Across = ({ children }: { children: ReactNode }) => (
@@ -111,8 +110,11 @@ const Lookout = () => (
   </svg>
 );
 
-/** Ten friends around a fire. It's low until someone has typed their name, and then everyone cheers. */
-export function Campfire() {
+/**
+ * Friends around a fire, up to ten, each in the color they have in the room. The fire is low until something good is
+ * about to happen, like someone typing their name, and then everyone cheers.
+ */
+export function Campfire({ people = 10 }: { people?: number }) {
   return (
     <>
       <Lookout />
@@ -124,29 +126,29 @@ export function Campfire() {
             <stop offset="1" stopColor="#f08a3c" stopOpacity="0" />
           </radialGradient>
           <linearGradient id="ground" x2="0" y2="1">
-            <stop stopColor="#150d14" stopOpacity="0" />
-            <stop offset=".45" stopColor="#150d14" />
-            <stop offset="1" stopColor="#0b100e" />
+            <stop stopColor="#170e18" stopOpacity="0" />
+            <stop offset=".45" stopColor="#170e18" />
+            <stop offset="1" stopColor="#140d1b" />
           </linearGradient>
         </defs>
         <rect className="ground" x="-1200" y="110" width="3200" height="150" fill="url(#ground)" />
         <ellipse className="firelight" cx="400" cy="172" rx="400" ry="125" fill="url(#firelight)" />
 
-        <Friend i={0} x={226} y={176} size={0.92}>
+        <Friend of={people} i={4} x={226} y={176} size={0.92}>
           <Across>
             <path className="hair" d="M-14-38C-20-62-12-76 1-76S21-62 15-38Z" />
             {face}
             <path className="hair" d="M-12-58C-12-74 13-77 13-58C7-62 1-64-1-69C-3-64-8-61-12-58Z" />
           </Across>
         </Friend>
-        <Friend i={1} x={312} y={166} size={0.86}>
+        <Friend of={people} i={0} x={312} y={166} size={0.86}>
           <Across>
             {face}
             <path className="wool" d="M-13-62C-14-80 15-80 14-62Z" />
             <circle className="wool" cx=".5" cy="-78" r="4" />
           </Across>
         </Friend>
-        <Friend i={2} x={488} y={166} size={0.86}>
+        <Friend of={people} i={1} x={488} y={166} size={0.86}>
           <Across>
             {face}
             <path
@@ -155,7 +157,7 @@ export function Campfire() {
             />
           </Across>
         </Friend>
-        <Friend i={3} x={574} y={176} size={0.92}>
+        <Friend of={people} i={5} x={574} y={176} size={0.92}>
           <Across>
             <circle className="hair" cx="1" cy="-77" r="6.5" />
             {face}
@@ -163,11 +165,11 @@ export function Campfire() {
           </Across>
         </Friend>
 
-        <Friend i={4} x={122} y={204} size={1.02}>
+        <Friend of={people} i={2} x={122} y={204} size={1.02}>
           <Beside />
         </Friend>
         <g transform="translate(800 0) scale(-1 1)">
-          <Friend i={5} x={122} y={204} size={1.02}>
+          <Friend of={people} i={3} x={122} y={204} size={1.02}>
             <Beside />
           </Friend>
         </g>
@@ -197,24 +199,24 @@ export function Campfire() {
           ))}
         </g>
 
-        <Friend i={6} x={196} y={248} size={1.12}>
+        <Friend of={people} i={8} x={196} y={248} size={1.12}>
           <Near away={-2.4}>
             <circle cy="-63" r="13.5" />
             <path d="M-14-62C-15-82 15-82 14-62L16-60H-16Z" />
           </Near>
         </Friend>
-        <Friend i={7} x={292} y={252} size={1.12}>
+        <Friend of={people} i={6} x={292} y={252} size={1.12}>
           <Near away={-1.6}>
             <path d="M-14-34C-20-60-14-78 0-78S20-60 14-34Z" />
           </Near>
         </Friend>
-        <Friend i={8} x={508} y={252} size={1.12}>
+        <Friend of={people} i={7} x={508} y={252} size={1.12}>
           <Near away={1.6}>
             <circle cy="-63" r="13.5" />
             <circle cy="-80" r="7" />
           </Near>
         </Friend>
-        <Friend i={9} x={604} y={248} size={1.12}>
+        <Friend of={people} i={9} x={604} y={248} size={1.12}>
           <Near away={2.4}>
             <path d="M-10-50C-20-54-19-66-14-69C-14-79-3-82 1-79C10-83 17-75 15-69C21-63 18-52 10-50Z" />
           </Near>

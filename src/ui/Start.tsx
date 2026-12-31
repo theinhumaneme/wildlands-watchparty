@@ -22,7 +22,7 @@ export function Start({ enter }: { enter: EnterRoom }) {
   };
   return (
     <>
-      <div className="dusk">
+      <div className="scenery dusk">
         <h2>Movie night, miles apart</h2>
         <p>
           Play a film from your computer for up to nine friends. They open a link, and you all see the same moment in
