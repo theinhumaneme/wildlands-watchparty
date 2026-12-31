@@ -25,7 +25,7 @@ interface PlayerProps {
   status: Status;
   session: Session | undefined;
   isHost?: boolean;
-  /** Shown over the film, also in fullscreen. */
+  /** Shown over the film, also in fullscreen, or below it where the film is small. */
   children?: ReactNode;
 }
 
@@ -55,7 +55,6 @@ export function Player({ video, status, session, isHost = false, children }: Pla
             )}
           </div>
           <div className="over-film">
-            {children}
             {session && !isHostGone && <Waiting status={status} keepPlaying={session.keepPlaying} />}
           </div>
           {isReady && (
@@ -77,6 +76,7 @@ export function Player({ video, status, session, isHost = false, children }: Pla
             />
           )}
         </div>
+        {children}
         {isReady && (
           // In fullscreen there's only the film, and these open from a button
           <div id={tracksId} className="tracks" popover={isFullscreen ? "auto" : undefined}>
@@ -141,9 +141,9 @@ function useIdle() {
   };
 }
 
-export function StatusLine({ status: { message, error } }: { status: Status }) {
+export function StatusLine({ status: { message, error }, isWaiting }: { status: Status; isWaiting?: boolean }) {
   return (
-    <p role="status" className={error ? "status error" : "status"}>
+    <p role="status" className={error ? "status error" : isWaiting ? "status waiting" : "status"}>
       {message}
     </p>
   );

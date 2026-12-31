@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { cleanName } from "../../shared/entry";
 import { deleteRoom, lastRoom, type SavedRoom } from "../crypto/store";
 import { newRoom } from "../net/rooms";
+import { isPhoneOrTablet } from "../device";
 import type { EnterRoom } from "../net/status";
 import { Campfire } from "./Campfire";
 import { NameField } from "./People";
@@ -42,6 +43,11 @@ export function Start({ enter }: { enter: EnterRoom }) {
             Create room
           </button>
         </form>
+        {isPhoneOrTablet() && (
+          <p className="from-phone">
+            Films play from a computer. Open the room here, then make a friend who's at one the host.
+          </p>
+        )}
         {saved && (
           <section className="last-room" aria-label="Your last room">
             <button onClick={() => enter(saved)}>Go back in</button>
@@ -79,7 +85,9 @@ export function Start({ enter }: { enter: EnterRoom }) {
             <p>Anyone can pause. Everyone can pick their own subtitles and sound.</p>
           </li>
         </ol>
-        <p className="quiet">To play a film for everyone you need a computer. Chrome works best.</p>
+        {!isPhoneOrTablet() && (
+          <p className="quiet">To play a film for everyone you need a computer. Chrome works best.</p>
+        )}
       </section>
       <footer>
         <p>

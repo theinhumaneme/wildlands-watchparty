@@ -1,8 +1,28 @@
+import { SKIP_STEP } from "../../shared/constants";
+
+function SkipLength() {
+  return (
+    <text x="12" y="15.75" fontSize="8.5" fontWeight="700" textAnchor="middle" fill="currentColor" stroke="none">
+      {SKIP_STEP}
+    </text>
+  );
+}
+
 const SHAPES = {
   play: <path d="M7 4.5v15l12.5-7.5z" fill="currentColor" />,
   pause: <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" fill="currentColor" stroke="none" />,
-  back: <path d="M11 6 5 12l6 6M19 6l-6 6 6 6" />,
-  skip: <path d="m13 6 6 6-6 6M5 6l6 6-6 6" />,
+  back: (
+    <>
+      <path d="M12 4.5A8.25 8.25 0 1 1 3.75 12.75M15 1.5l-3 3 3 3" />
+      <SkipLength />
+    </>
+  ),
+  skip: (
+    <>
+      <path d="M12 4.5a8.25 8.25 0 1 0 8.25 8.25M9 1.5l3 3-3 3" />
+      <SkipLength />
+    </>
+  ),
   sound: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11" />,
   muted: <path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5" />,
   fullscreen: <path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" />,

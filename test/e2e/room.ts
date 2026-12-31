@@ -37,6 +37,11 @@ export const requestFrom = (host: Page, name: string) =>
 export const letIn = (host: Page, name: string) =>
   requestFrom(host, name).getByRole("button", { name: "Let in" }).click();
 
+export async function remove(host: Page, name: string): Promise<void> {
+  await host.getByRole("button", { name: `Remove ${name}` }).click();
+  await host.getByRole("button", { name: "Remove", exact: true }).click();
+}
+
 export const expectInRoom = (guest: Page) =>
   expect(guest.getByRole("button", { name: /^(Play|Pause)$/ })).toBeVisible({
     timeout: 20_000,

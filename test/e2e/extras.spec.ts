@@ -54,13 +54,16 @@ test("audio follows the host until someone chooses for themselves", async ({ bro
   const everyone = [host, ana, bo];
   await press(host, "Play");
   await Promise.all(everyone.map((page) => expectPlaying(page)));
-  await expect(audio(ana)).toContainText("English (AAC stereo) – host's choice");
+  const pick = ana.locator(".track", { has: audio(ana) }).getByText("Host's pick");
+  await expect(pick).toBeVisible();
+  await expect(audio(ana).locator("option:checked")).toHaveText("English (AAC stereo)");
   await Promise.all(everyone.map((page) => expectPitch(page, HIGH)));
 
   await audio(host).selectOption({ label: "Japanese (AAC stereo)" });
   await Promise.all(everyone.map((page) => expectPitch(page, LOW)));
 
-  await audio(ana).selectOption({ label: "Japanese (AAC stereo)" }); // The same as the host's, but now Ana's own
+  await audio(ana).selectOption("1"); // The same as the host's, but now Ana's own
+  await expect(pick).toBeHidden();
   await audio(host).selectOption({ label: "English (AAC stereo)" });
   await Promise.all([expectPitch(host, HIGH), expectPitch(bo, HIGH), expectPitch(ana, LOW)]);
 
@@ -92,7 +95,7 @@ test("subtitles follow the host, can be chosen separately, and turned off", asyn
   for (const page of [host, ana, bo]) {
     await expect(shown(page)).toHaveText("Line at 40 s");
   }
-  await subtitles(ana).selectOption({ label: "Off" });
+  await subtitles(ana).selectOption("null");
   await expect(shown(ana)).toBeEmpty();
   await expect(shown(bo)).toHaveText("Line at 40 s");
   await expect(audio(ana)).toHaveValue("host"); // One setting doesn't change the other

@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore, type ReactNode } from "react";
 
 /** Where the people and the chat are next to the film instead of below it, as in theme.css. */
-const wide = matchMedia("(min-width: 64rem)");
+const wide = matchMedia("(min-width: 80rem), (min-width: 64rem) and (min-aspect-ratio: 7/4)");
 const onWide = (update: () => void) => {
   wide.addEventListener("change", update);
   return () => wide.removeEventListener("change", update);

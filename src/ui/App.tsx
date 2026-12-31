@@ -13,7 +13,7 @@ const secrets = parseFragment(location.hash);
 
 export function App() {
   const video = useRef<HTMLVideoElement>(null);
-  const { session, status, started, enter } = useRoom(video);
+  const { session, status, started, enter, leave } = useRoom(video);
 
   useEffect(() => {
     // Pasting a corrected link over a broken one changes only the part after the #, which doesn't load the page again
@@ -44,7 +44,7 @@ export function App() {
       {!started && <StatusLine status={status} />}
       {!started &&
         (roomId && secrets ? <Join roomId={roomId} secrets={secrets} enter={enter} /> : <Start enter={enter} />)}
-      <Room video={video} session={session} status={status} started={started} />
+      <Room video={video} session={session} status={status} started={started} leave={leave} />
     </main>
   );
 }

@@ -152,9 +152,14 @@ export class FilmPlayer {
 
   /** Makes sure this film can play here, without touching the video element yet. */
   async check(audioTrack?: number | null): Promise<void> {
+    if (!(await this.input.canRead())) {
+      throw new Error("This isn't a film that can be read, or it's damaged. Choose another MP4 or MKV file.");
+    }
     const videoTrack = await this.input.getPrimaryVideoTrack();
     if (videoTrack?.codec !== "avc" && videoTrack?.codec !== "hevc") {
-      throw new Error("This file's video isn't H.264 or HEVC, so browsers can't play it.");
+      throw new Error(
+        "This file's video isn't H.264 or HEVC, so browsers can't play it. Choose another copy of the film.",
+      );
     }
     this.videoTrack = videoTrack;
     this.wantedAudio = audioTrack ?? null;

@@ -39,10 +39,16 @@ const Role = ({ isHost }: { isHost: boolean }) => (
   <span className={isHost ? "role host" : "role"}>{isHost ? "Host" : "Member"}</span>
 );
 
+const Face = ({ name, members }: { name: string; members: Status["members"] }) => (
+  <i className="face" style={{ background: colorOf(name, members) }} data-initial={[...name][0]} aria-hidden="true" />
+);
+
 /** Says at the top of the page who you are here. */
-export function YourRole({ name, isHost }: { name: string | undefined; isHost: boolean }) {
+export function YourRole({ status: { members = [], you }, isHost }: { status: Status; isHost: boolean }) {
+  const name = members.find(({ id }) => id === you)?.name ?? "";
   return (
     <p className="your-role">
+      <Face name={name} members={members} />
       <bdi>{name}</bdi> <Role isHost={isHost} />
     </p>
   );
@@ -73,12 +79,7 @@ export function People({
       <ul className="people" hidden={!fold.isOpen}>
         {members.map(({ id, name, status }) => (
           <li key={id}>
-            <i
-              className="face"
-              style={{ background: colorOf(name, members) }}
-              data-initial={[...name][0]}
-              aria-hidden="true"
-            />
+            <Face name={name} members={members} />
             <span>
               <bdi>{name}</bdi>
               {id === you && " (you)"} <Role isHost={id === HOST_ID} />
@@ -89,15 +90,29 @@ export function People({
                 <Confirm
                   className="plain"
                   label={`Make ${name} the host`}
-                  question={film ? "The film stops. Go ahead?" : "Hand over the room?"}
+                  question={
+                    <>
+                      Make <bdi>{name}</bdi> the host?{film && " The film stops."}
+                    </>
+                  }
                   yes="Make host"
                   onYes={() => host.makeHost(id)}
                 >
                   Make host
                 </Confirm>
-                <button className="plain danger" aria-label={`Remove ${name}`} onClick={() => host.remove(id)}>
+                <Confirm
+                  className="plain danger"
+                  label={`Remove ${name}`}
+                  question={
+                    <>
+                      Remove <bdi>{name}</bdi>? They'd have to ask to come back.
+                    </>
+                  }
+                  yes="Remove"
+                  onYes={() => host.remove(id)}
+                >
                   Remove
-                </button>
+                </Confirm>
               </div>
             )}
           </li>

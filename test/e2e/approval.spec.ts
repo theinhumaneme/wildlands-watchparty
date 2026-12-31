@@ -10,6 +10,7 @@ import {
   openPage,
   openRoom,
   requestFrom,
+  remove,
 } from "./room";
 
 const FILM = "h264-aac.mkv";
@@ -41,7 +42,7 @@ test("nothing connects or shows before approval", async ({ browser }) => {
   await expect(requestFrom(host, "Ana")).toBeVisible();
   await guest.waitForTimeout(2000);
   expect(await guest.locator("body").innerText()).toMatch(
-    /^Wildlands Watchparty\s+Waiting for the host to let you in$/,
+    /^Wildlands Watchparty\s+Waiting for the host to let you in\s+Cancel request$/,
   );
   expect(await Promise.all([connectionCount(host), connectionCount(guest)])).toEqual([0, 0]);
 
@@ -87,9 +88,11 @@ test("requests show in order over a fullscreen film that keeps playing, with nam
   const names = ["<img src=x onerror=alert(1)>", "Bo", "Bo"];
   for (const [index, name] of names.entries()) {
     await askToJoin(await openPage(browser, `guest ${index}`), link, name);
-    await expect(host.getByRole("list", { name: "Requests to join" }).getByRole("listitem")).toHaveCount(index + 1);
+    await expect(host.locator(".door")).toContainText(index === 0 ? "wants to join" : `${index} more at the door`);
   }
   const requests = host.getByRole("list", { name: "Requests to join" }).getByRole("listitem");
+  await expect(requests).toHaveCount(1); // The others would cover the film
+  await host.getByRole("button", { name: "2 more at the door" }).click();
   await expect(requests).toHaveText(names.map((name) => `${name} wants to joinLet inTurn away`));
   const button = requests.first().getByRole("button", { name: "Let in" });
   const isOnTop = await button.evaluate((element) => {
@@ -132,6 +135,11 @@ test("an eleventh person is told it's full, and removing someone makes space", a
 
   const [ana] = guests as [Page];
   await host.getByRole("button", { name: "Remove Ana" }).click();
+  const question = host.getByRole("group", { name: "Remove Ana" });
+  await expect(question).toContainText("Remove Ana?");
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(members(host)).toHaveCount(10);
+  await remove(host, "Ana");
   await expect(ana.getByRole("status")).toHaveText("The host removed you from the room.");
   await expect(ana.locator("video")).toBeHidden();
   await expect(members(host)).toHaveCount(9);
@@ -150,6 +158,21 @@ test("an eleventh person is told it's full, and removing someone makes space", a
   await guests[2]!.context().close();
   await expect(members(host)).toHaveCount(8, { timeout: 25_000 });
   await expect(ana.getByRole("status")).toHaveText("Waiting for the host to let you in");
+});
+
+test("a guest can take their request back, and ask again with the same name", async ({ browser }) => {
+  const host = await openPage(browser, "host");
+  const link = await openFilm(host, FILM);
+  const guest = await openPage(browser, "guest");
+  await askToJoin(guest, link, "Ana");
+  await expect(requestFrom(host, "Ana")).toBeVisible();
+  await guest.getByRole("button", { name: "Cancel request" }).click();
+  await expect(requestFrom(host, "Ana")).toHaveCount(0);
+  await expect(guest.getByRole("textbox", { name: "Your name" })).toHaveValue("Ana");
+  await guest.getByRole("button", { name: "Join" }).click();
+  await letIn(host, "Ana");
+  await expectInRoom(guest);
+  await expect(guest.getByRole("button", { name: "Cancel request" })).toHaveCount(0);
 });
 
 test("an approved guest gets back in without asking, and only in their newest tab", async ({ browser }) => {

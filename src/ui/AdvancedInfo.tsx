@@ -1,6 +1,18 @@
 import { isPhoneOrTablet } from "../device";
 import type { GuestSession, Status } from "../net/status";
 
+/** Next to each value on small screens, where the table doesn't fit. */
+const COLUMNS = [
+  "Loaded ahead",
+  "From the room",
+  "Download",
+  "Film comes from",
+  "Passes on",
+  "Connection",
+  "Delay",
+  "Dropped frames",
+];
+
 /** Details of the film and everyone's numbers, for finding out why it stalls. Nobody needs these to watch. */
 export function AdvancedInfo({
   status: { stats, members = [], film, duration, convertedAudio, report, sharing },
@@ -43,15 +55,11 @@ export function AdvancedInfo({
         <table>
           <thead>
             <tr>
-              <th scope="col">Name</th>
-              <th scope="col">Loaded ahead</th>
-              <th scope="col">From the room</th>
-              <th scope="col">Download</th>
-              <th scope="col">Film comes from</th>
-              <th scope="col">Passes on</th>
-              <th scope="col">Connection</th>
-              <th scope="col">Delay</th>
-              <th scope="col">Dropped frames</th>
+              {["Name", ...COLUMNS].map((column) => (
+                <th key={column} scope="col">
+                  {column}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
@@ -63,16 +71,20 @@ export function AdvancedInfo({
                     <th scope="row">
                       <bdi>{name}</bdi>
                     </th>
-                    <td>{own.ahead.toFixed(0)} s</td>
-                    <td>{(own.distance * 1000).toFixed(0)} ms</td>
-                    <td>{own.speed === null ? "–" : megabits(own.speed)}</td>
-                    <td>
-                      <bdi>{members.find((member) => member.id === own.from)?.name ?? "–"}</bdi>
-                    </td>
-                    <td>{own.upload === null ? "–" : megabits(own.upload)}</td>
-                    <td>{own.isRelayed === null ? "–" : own.isRelayed ? "Relayed" : "Direct"}</td>
-                    <td>{own.roundTrip === null ? "–" : `${own.roundTrip.toFixed(0)} ms`}</td>
-                    <td>{own.droppedFrames}</td>
+                    {[
+                      `${own.ahead.toFixed(0)} s`,
+                      `${(own.distance * 1000).toFixed(0)} ms`,
+                      own.speed === null ? "–" : megabits(own.speed),
+                      <bdi>{members.find((member) => member.id === own.from)?.name ?? "–"}</bdi>,
+                      own.upload === null ? "–" : megabits(own.upload),
+                      own.isRelayed === null ? "–" : own.isRelayed ? "Relayed" : "Direct",
+                      own.roundTrip === null ? "–" : `${own.roundTrip.toFixed(0)} ms`,
+                      own.droppedFrames,
+                    ].map((value, i) => (
+                      <td key={COLUMNS[i]} data-label={COLUMNS[i]}>
+                        {value}
+                      </td>
+                    ))}
                   </tr>
                 )
               );

@@ -1,6 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { isPhoneOrTablet } from "../device";
-import type { HostSession, RoomSession, Status } from "../net/status";
+import type { RoomSession, Status } from "../net/status";
 import { AdvancedInfo } from "./AdvancedInfo";
 import { Campfire, Outside } from "./Campfire";
 import { Chat } from "./Chat";
@@ -9,6 +9,7 @@ import { FileField } from "./FileField";
 import { People, YourRole } from "./People";
 import { PickFilm } from "./PickFilm";
 import { Player, StatusLine } from "./Player";
+import { Requests } from "./Requests";
 import { useKeepOpen } from "./useKeepOpen";
 
 interface RoomProps {
@@ -16,11 +17,13 @@ interface RoomProps {
   session: RoomSession | undefined;
   status: Status;
   started: boolean;
+  /** Goes back to the page before the room. */
+  leave: () => void;
 }
 
 /** The room as its host and its members see it. There can be a film or not, and the host can change at any time. */
-export function Room({ video, session, status, started }: RoomProps) {
-  const { members, you, film, over, isHostGone = false } = status;
+export function Room({ video, session, status, started, leave }: RoomProps) {
+  const { members, film, over, isHostGone = false } = status;
   const host = session?.isHost ? session : undefined;
   const isIn = session !== undefined && members !== undefined && !over;
   useKeepOpen(host !== undefined && isIn && film !== undefined);
@@ -38,13 +41,23 @@ export function Room({ video, session, status, started }: RoomProps) {
       </div>
     );
   }
+  /** With a film to pick, what goes wrong is shown where it's picked. */
+  const isPicking = isIn && host !== undefined && !film && !isPhoneOrTablet();
+  const isWaiting = status.entry?.at === "waiting" && !isHostGone;
   const requests = isIn && host && <Requests status={status} host={host} />;
   return (
     <>
       {started && !members && !film && <Outside />}
-      {started && <StatusLine status={status.message ? status : { message: entryText(status) }} />}
+      {started && !isPicking && (
+        <StatusLine status={status.message ? status : { message: entryText(status) }} isWaiting={isWaiting} />
+      )}
+      {isWaiting && !members && (
+        <button className="ask" onClick={leave}>
+          Cancel request
+        </button>
+      )}
       {session?.isHost === false && <AskAgain entry={status.entry} ask={session.askAgain} />}
-      {isIn && <YourRole name={members.find(({ id }) => id === you)?.name} isHost={host !== undefined} />}
+      {isIn && <YourRole status={status} isHost={host !== undefined} />}
       <div className="room">
         <Player video={video} status={status} session={session} isHost={host !== undefined}>
           {film && requests}
@@ -69,7 +82,7 @@ export function Room({ video, session, status, started }: RoomProps) {
                   />
                   <path className="folds" d="M2 2Q8 20 4 46M98 2Q92 20 96 46M9 1.6Q12 12 10 24M91 1.6Q88 12 90 24" />
                 </svg>
-                {host && isPhoneOrTablet() ? (
+                {host && !isPicking ? (
                   <>
                     <p className="sign">Who's bringing the film?</p>
                     <p>
@@ -79,7 +92,7 @@ export function Room({ video, session, status, started }: RoomProps) {
                     <CopyLink link={host.link} />
                   </>
                 ) : host ? (
-                  <PickFilm lastFilm={status.lastFilm} onPick={host.pickFilm} />
+                  <PickFilm status={status} onPick={host.pickFilm} />
                 ) : (
                   <>
                     <p className="sign">
@@ -120,24 +133,6 @@ export function Room({ video, session, status, started }: RoomProps) {
         </section>
       )}
     </>
-  );
-}
-
-function Requests({ status: { requests = [] }, host }: { status: Status; host: HostSession }) {
-  return (
-    <ul className="requests" aria-label="Requests to join" aria-live="polite">
-      {requests.map(({ key, name }) => (
-        <li key={key} className="card">
-          <span>
-            <bdi>{name}</bdi> wants to join
-          </span>
-          <button className="main" onClick={() => host.letIn(key)}>
-            Let in
-          </button>
-          <button onClick={() => host.turnAway(key)}>Turn away</button>
-        </li>
-      ))}
-    </ul>
   );
 }
 

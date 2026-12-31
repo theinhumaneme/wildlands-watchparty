@@ -88,7 +88,7 @@ test("a file that can't be used says why, and another can be picked", async ({ b
   await openEmpty(page);
   await pickFilm(page, { name: "notes.mkv", mimeType: "video/x-matroska", buffer: Buffer.from("not a film") });
   await expect(page.getByRole("status")).toHaveClass(/error/);
-  await expect(page.getByRole("status")).toHaveText(/\S/);
+  await expect(page.locator(".pick").getByRole("status")).toContainText("Choose another MP4 or MKV file");
   await pickFilm(page, fixture("h264-aac.mp4"));
   await expect(page.getByRole("button", { name: "Play" })).toBeVisible();
   await expect(page.getByRole("status")).toHaveText("");
@@ -304,6 +304,63 @@ test("fullscreen shows only the film, with tracks behind a button", async ({ bro
 
   await host.evaluate(() => document.exitFullscreen());
   await expect(chosen).toBeVisible();
+});
+
+test("the controls stay while one of them is used with the keyboard", async ({ browser }) => {
+  const page = await openPage(browser, "host");
+  await openFilm(page, "h264-aac.mkv");
+  await press(page, "Play");
+  await press(page, "Fullscreen");
+  await tabTo(page, "Position");
+  await page.waitForTimeout(4000);
+  await expect(page.locator(".controls")).toHaveCSS("opacity", "1");
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await expect(page.locator(".controls")).toHaveCSS("opacity", "0");
+});
+
+test("the message field doesn't move, and new messages don't pull anyone away from older ones", async ({ browser }) => {
+  const { host, guests } = await openRoomWith(browser, ["Ana"]);
+  const [ana] = guests as [Page];
+  await ana.setViewportSize({ width: 375, height: 740 });
+  const place = () =>
+    ana.evaluate(
+      () => document.querySelector("#message")!.getBoundingClientRect().top + document.scrollingElement!.scrollTop,
+    );
+  const say = async (page: Page, text: string) => {
+    await page.getByRole("textbox", { name: "Message" }).fill(text);
+    await page.getByRole("textbox", { name: "Message" }).press("Enter");
+    await expect(ana.getByRole("log")).toContainText(text);
+  };
+  await ana.waitForTimeout(300); // The layout settles
+  const before = await place();
+  await say(ana, "First");
+  expect(await place()).toBeCloseTo(before, 0);
+
+  await say(host, "word ".repeat(150));
+  const log = ana.getByRole("log");
+  const fromEnd = () => log.evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight);
+  expect(await fromEnd()).toBeLessThan(2);
+  await log.evaluate((list) => list.scrollTo(0, 0));
+  await say(host, "Second");
+  expect(await log.evaluate((list) => list.scrollTop)).toBe(0);
+  await press(ana, "New messages");
+  expect(await fromEnd()).toBeLessThan(2);
+  await expect(ana.getByRole("button", { name: "New messages" })).toHaveCount(0);
+  await log.evaluate((list) => list.scrollTo(0, 0));
+  await say(ana, "Third"); // One's own always shows
+  await expect.poll(fromEnd).toBeLessThan(2);
+});
+
+test("the film never gets smaller at a wider tablet, and fills a phone on its side", async ({ browser }) => {
+  const { host } = await openRoomWith(browser, []);
+  await expectInRoom(host);
+  const heightAt = async (width: number, height: number) => {
+    await host.setViewportSize({ width, height });
+    return (await host.locator("video").boundingBox())!.height;
+  };
+  expect(await heightAt(1024, 768)).toBeGreaterThanOrEqual(await heightAt(1023, 768));
+  expect(await heightAt(852, 393)).toBeGreaterThan(393 * 0.8);
+  expect(await heightAt(667, 375)).toBeGreaterThan(375 * 0.8);
 });
 
 test("everyone sees who is the host and what they are themselves", async ({ browser }) => {

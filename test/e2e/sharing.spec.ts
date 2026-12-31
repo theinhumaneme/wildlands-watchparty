@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { person, press } from "./people";
-import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openFilm, openPage, seekTo } from "./room";
+import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openFilm, openPage, seekTo, remove } from "./room";
 
 /** 1.4 Mbps, of which guests keep only the next 30 seconds. */
 const FILM = "h264-dts-long.mkv";
@@ -167,7 +167,7 @@ test("someone who is removed gets no more film from the others either", async ({
     // Someone who changed their page to hold on to every connection
     RTCPeerConnection.prototype.close = () => undefined;
   });
-  await press(host, `Remove ${name}`);
+  await remove(host, name);
   await expect(removed.getByRole("status")).toHaveText("The host removed you from the room.");
   await expect(person(guests.get(helper)!, name)).toHaveCount(0);
   await expectPlaying(guests.get(helper)!);
