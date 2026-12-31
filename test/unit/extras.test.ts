@@ -83,7 +83,7 @@ describe("tracks", () => {
 describe("file check", () => {
   it("counts the friends a film suits", () => {
     const at = (megabits: number) => friendsFor(megabits * 1e6);
-    expect([5, 10, 10.1, 13, 20, 40, 41].map(at)).toEqual([4, 4, 3, 3, 2, 1, 0]);
+    expect([5, 10, 10.1, 13, 20, 40, 41].map(at)).toEqual([8, 4, 3, 3, 2, 1, 0]);
   });
 
   it("tells kinds of video apart", () => {

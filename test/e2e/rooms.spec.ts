@@ -69,8 +69,19 @@ test("a room starts without a film, and plays one after another", async ({ brows
   await expect(chat(ana)).toContainText("what are we watching?");
 });
 
-test("a full room with a long chat keeps everything in its panel", async ({ browser }) => {
-  const { host } = await openEmptyWith(browser, ["Ana", "Bo", "Cy", "Christopher-Alexander"]);
+test("a full room with a long chat fits its panel, and everyone follows a new host", async ({ browser }) => {
+  test.setTimeout(150_000);
+  const { host, guests } = await openEmptyWith(browser, [
+    "Ana",
+    "Bo",
+    "Cy",
+    "Christopher-Alexander",
+    "Ed",
+    "Flo",
+    "Gus",
+    "Ida",
+    "Jo",
+  ]);
   for (let i = 0; i < 5; i++) {
     await say(host, `message ${i}\n`.repeat(5));
   }
@@ -89,7 +100,11 @@ test("a full room with a long chat keeps everything in its panel", async ({ brow
   await fits();
   await host.waitForTimeout(500); // Until it has faded in
   await host.screenshot({ path: "test-results/room-full-film.png" });
-  await press(host, "Cancel");
+  await press(host, "Make host");
+  for (const page of [host, ...guests]) {
+    await expect(names(page)).toHaveCount(10, { timeout: 30_000 });
+    await expect(names(page).first()).toHaveText("Bo");
+  }
 });
 
 test("the host can make someone else the host, and get it back", async ({ browser }) => {

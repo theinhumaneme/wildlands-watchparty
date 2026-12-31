@@ -32,37 +32,42 @@ async function spread(pages: Page[]): Promise<number> {
 
 const expectTogether = (pages: Page[]) => expect.poll(() => spread(pages), { timeout: 20_000 }).toBeLessThan(0.2);
 
-test(`five people stay within 200 ms for ${TOGETHER_SECONDS} seconds`, async ({ browser }) => {
-  test.setTimeout((TOGETHER_SECONDS + 90) * 1000);
-  const { host, guests } = await openRoomWith(browser, ["Ana", "Bo", "Cy", "Di"], "long.mkv");
-  const everyone = [host, ...guests];
-  await press(host, "Play");
-  await Promise.all(everyone.map((page) => expectPlaying(page)));
-  await expectTogether(everyone);
+for (const [size, names] of [
+  ["five", ["Ana", "Bo", "Cy", "Di"]],
+  ["ten", ["Ana", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Ida", "Jo"]],
+] as const) {
+  test(`${size} people stay within 200 ms for ${TOGETHER_SECONDS} seconds`, async ({ browser }) => {
+    test.setTimeout((TOGETHER_SECONDS + 90) * 1000);
+    const { host, guests } = await openRoomWith(browser, [...names], "long.mkv");
+    const everyone = [host, ...guests];
+    await press(host, "Play");
+    await Promise.all(everyone.map((page) => expectPlaying(page)));
+    await expectTogether(everyone);
 
-  // Make sure that this notices someone being out of place, and that they get back in line
-  await guests[0]!.locator("video").evaluate((video: HTMLVideoElement) => void (video.currentTime -= 0.5));
-  const moved = await spread(everyone);
-  expect(moved).toBeGreaterThan(0.3);
-  await expectTogether(everyone);
-  console.log(`moved one person ${(moved * 1000).toFixed(0)} ms away, and they came back`);
+    // Make sure that this notices someone being out of place, and that they get back in line
+    await guests[0]!.locator("video").evaluate((video: HTMLVideoElement) => void (video.currentTime -= 0.5));
+    const moved = await spread(everyone);
+    expect(moved).toBeGreaterThan(0.3);
+    await expectTogether(everyone);
+    console.log(`moved one person ${(moved * 1000).toFixed(0)} ms away, and they came back`);
 
-  const spreads: number[] = [];
-  const end = Date.now() + TOGETHER_SECONDS * 1000;
-  while (Date.now() < end) {
-    spreads.push(await spread(everyone));
-    for (const page of everyone) {
-      expect(await isPaused(page)).toBe(false);
+    const spreads: number[] = [];
+    const end = Date.now() + TOGETHER_SECONDS * 1000;
+    while (Date.now() < end) {
+      spreads.push(await spread(everyone));
+      for (const page of everyone) {
+        expect(await isPaused(page)).toBe(false);
+      }
+      await host.waitForTimeout(1000);
     }
-    await host.waitForTimeout(1000);
-  }
-  const worst = Math.max(...spreads);
-  console.log(
-    `${spreads.length} checks: at most ${(worst * 1000).toFixed(0)} ms apart, at the end ${(spreads.at(-1)! * 1000).toFixed(0)} ms`,
-  );
-  expect(await currentTime(host)).toBeGreaterThan(TOGETHER_SECONDS);
-  expect(worst).toBeLessThan(0.2);
-});
+    const worst = Math.max(...spreads);
+    console.log(
+      `${spreads.length} checks: at most ${(worst * 1000).toFixed(0)} ms apart, at the end ${(spreads.at(-1)! * 1000).toFixed(0)} ms`,
+    );
+    expect(await currentTime(host)).toBeGreaterThan(TOGETHER_SECONDS);
+    expect(worst).toBeLessThan(0.2);
+  });
+}
 
 /** Everyone is playing when someone skips to film that doesn't arrive for Sam. */
 async function openRoomWithSamStuck(browser: Browser) {

@@ -23,7 +23,7 @@ export function Start({ enter }: { enter: EnterRoom }) {
     <div className="welcome">
       <header>
         <h2>Watch together, wherever you are</h2>
-        <p>Open a room for up to five, then play films from your computer in their original quality.</p>
+        <p>Open a room for up to ten, then play films from your computer in their original quality.</p>
       </header>
       <div className="panels">
         {saved && (

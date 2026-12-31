@@ -30,7 +30,7 @@ const ask = (name: string, peerId = name.toLowerCase(), nonce = "n1") =>
 const waiting = () => lobby.requests.map(({ name }) => name);
 const people = () => lobby.members.map(({ name }) => name);
 const fill = () => {
-  for (const name of ["A", "B", "C", "D"]) {
+  for (const name of ["A", "B", "C", "D", "E", "F", "G", "H", "I"]) {
     ask(name);
     lobby.letIn(name.toLowerCase());
   }
@@ -91,7 +91,7 @@ describe("the host's side", () => {
     fill();
     lobby.letIn("eve");
     expect(log).toEqual(["eve n1 full"]);
-    expect(people()).toHaveLength(4);
+    expect(people()).toHaveLength(9);
   });
 
   it("lets an approved guest back in without asking", () => {
@@ -118,7 +118,7 @@ describe("the host's side", () => {
     fill();
     ask("A", "p2", "n2");
     expect(log).toEqual(["replaced a", "p2 n2 approved", "connect A"]);
-    expect(people()).toHaveLength(4);
+    expect(people()).toHaveLength(9);
   });
 
   it("ignores a guest who was turned away for 60 seconds", () => {

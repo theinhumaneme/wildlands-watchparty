@@ -39,6 +39,9 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 The owner asked for rooms that go on without their film or their first host. In the spec, a room is one film and one host,
 and changing hosts is out of scope.
 
+- **Ten people instead of the spec's five**, as the owner asked. The host still sends every guest their own copy, so nine
+  guests need nine times the film's bitrate. The server allows 40 connections per room instead of 20. On one computer, ten
+  people stayed within 181 ms for 40 seconds.
 - **The link never changes.** It still holds the hash of the key of whoever created the room. Each host signs the key of
   everyone they let in, together with the room's ID, and passes on the signatures that made them a host themselves. Guests
   accept a host only with an unbroken chain of these from the room's creator. Handing the room back shortens the chain, and

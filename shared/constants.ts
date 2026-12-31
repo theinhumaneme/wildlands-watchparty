@@ -29,7 +29,7 @@ export const FILM_HIGH_WATER = 1024 * 1024;
 export const FILM_LOW_WATER = 256 * 1024;
 
 /** People in a room, including the host. */
-export const ROOM_SIZE = 5;
+export const ROOM_SIZE = 10;
 /** Longest name, in characters. */
 export const NAME_MAX = 40;
 /** How long someone turned away must wait before asking again, in milliseconds. */
@@ -68,7 +68,8 @@ export const SAVE_INTERVAL = 5000;
 export const SAVED_ROOM_LIFETIME = 24 * 60 * 60 * 1000;
 
 /** Room server limits. */
-export const SERVER_MAX_SOCKETS = 20;
+/** Twice a full room, because people coming back can be there twice for a moment, and as many who are waiting. */
+export const SERVER_MAX_SOCKETS = 40;
 export const SERVER_MAX_MESSAGE = 64 * 1024;
 export const SERVER_MAX_PER_SECOND = 50;
 /** How long the server remembers an empty room, in milliseconds. */

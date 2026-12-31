@@ -25,7 +25,7 @@ test("advanced info shows what's in a film", async ({ browser }) => {
   await expect(info).toContainText("H.264, 8-bit, 640 × 360");
   await expect(info).toContainText("English (AAC stereo), Japanese (AAC stereo)");
   await expect(info).toContainText("English (SRT), Japanese (ASS)");
-  await expect(info).toContainText("4 friends");
+  await expect(info).toContainText("9 friends");
   await page.getByLabel("Change film").setInputFiles(fixture("hevc10-aac.mkv"));
   await expect(info).toContainText("HEVC, 10-bit");
 });

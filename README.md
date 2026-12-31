@@ -6,7 +6,7 @@ Watch a video file from your computer in sync with friends, straight from browse
 **Status: milestone 5.** Everything in the plan is built. Still to do, with the real group: test on everyone's own devices
 and networks, and through a relay.
 
-- Someone opens a room and becomes its host. Up to four others join through a link, and the host lets each one in.
+- Someone opens a room and becomes its host. Up to nine others join through a link, and the host lets each one in.
 - The host picks an MP4 or MKV file from their computer, and later another one, in the same room.
 - The host can make anyone else the host. If the host is gone for 30 seconds, whoever has been there longest takes over.
 - The room and its link last as long as anyone is there, and for 24 hours after. People who were let in come back without
@@ -57,10 +57,10 @@ npm test
 npm run test:e2e
 ```
 
-One test checks that five people stay together, for 40 seconds. For ten minutes:
+Two tests check that five and ten people stay together, for 40 seconds. For ten minutes:
 
 ```bash
-TOGETHER_SECONDS=600 npm run test:e2e -- --project=chrome -g "five people"
+TOGETHER_SECONDS=600 npm run test:e2e -- --project=chrome -g "ten people"
 ```
 
 The memory test is skipped unless its 5 GB film exists: `npm run fixtures -- --large`.
@@ -94,7 +94,7 @@ has let them in. The relay passes on encrypted data that it can't read.
 ## Known limits
 
 - **The host's upload speed is the ceiling.** With 50 Mbps, a two-hour film can be about 36 GB for one friend, 18 GB for
-  two, 12 GB for three or 9 GB for four. "Advanced info" shows the host how many friends a film suits.
+  two, 12 GB for three, 9 GB for four or 4 GB for nine. "Advanced info" shows the host how many friends a film suits.
 - **Playing a film for everyone needs a computer.** Phones and tablets can watch, chat, and host a room without a film.
 - **The film stops when the host changes**, because it comes from the host's computer. If the new host has the same file,
   picking it goes on from the same place.

@@ -102,11 +102,13 @@ test("requests show in order over a fullscreen film that keeps playing, with nam
   expect(await host.evaluate(() => document.fullscreenElement !== null)).toBe(true);
 });
 
-test("a fifth guest is told it's full, and removing someone makes space", async ({ browser }) => {
+test("an eleventh person is told it's full, and removing someone makes space", async ({ browser }) => {
+  test.setTimeout(180_000);
   const host = await openPage(browser, "host");
   const link = await openFilm(host, FILM);
   const guests: Page[] = [];
-  for (const name of ["Ana", "Bo", "Cy", "Di"]) {
+  const others = ["Ana", "Bo", "Cy", "Di", "Ed", "Flo", "Gus", "Ida", "Jo"];
+  for (const name of others) {
     const guest = await openPage(browser, name);
     await askToJoin(guest, link, name);
     await letIn(host, name);
@@ -114,37 +116,37 @@ test("a fifth guest is told it's full, and removing someone makes space", async 
     guests.push(guest);
   }
   for (const page of [host, ...guests]) {
-    await expect(members(page).locator("bdi")).toHaveText(["Hana", "Ana", "Bo", "Cy", "Di"]);
+    await expect(members(page).locator("bdi")).toHaveText(["Hana", ...others]);
   }
   await expect(members(guests[1]!).filter({ hasText: "(you)" })).toHaveText("Bo (you) Member");
   await expect(guests[1]!.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
   await host.getByRole("button", { name: "Play" }).click();
   await Promise.all([host, ...guests].map((page) => expectPlaying(page)));
 
-  const late = await openPage(browser, "Ed");
-  await askToJoin(late, link, "Ed");
+  const late = await openPage(browser, "Kim");
+  await askToJoin(late, link, "Kim");
   await expect(late.getByRole("status")).toHaveText("The room is full. Ask again when someone has left.");
-  await expect(requestFrom(host, "Ed")).toHaveCount(0);
+  await expect(requestFrom(host, "Kim")).toHaveCount(0);
 
   const [ana] = guests as [Page];
   await host.getByRole("button", { name: "Remove Ana" }).click();
   await expect(ana.getByRole("status")).toHaveText("The host removed you from the room.");
   await expect(ana.locator("video")).toBeHidden();
-  await expect(members(host)).toHaveCount(4);
+  await expect(members(host)).toHaveCount(9);
 
   await late.getByRole("button", { name: "Ask again" }).click();
-  await letIn(host, "Ed");
+  await letIn(host, "Kim");
   await expectInRoom(late);
 
   // Being removed also withdraws approval
   await guests[1]!.goto("about:blank");
-  await expect(members(host)).toHaveCount(4);
+  await expect(members(host)).toHaveCount(9);
   await ana.getByRole("button", { name: "Ask again" }).click();
   await expect(requestFrom(host, "Ana")).toBeVisible();
 
   // Someone whose computer goes away without hanging up is noticed too, just later
   await guests[2]!.context().close();
-  await expect(members(host)).toHaveCount(3, { timeout: 25_000 });
+  await expect(members(host)).toHaveCount(8, { timeout: 25_000 });
   await expect(ana.getByRole("status")).toHaveText("Waiting for the host to let you in");
 });
 

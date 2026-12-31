@@ -61,7 +61,7 @@ export function People({
   return (
     <section aria-labelledby="people">
       <div className="people-head">
-        <h2 id="people">In the room</h2>
+        <h2 id="people">In the room ({members.length})</h2>
         {children}
       </div>
       <ul className="people">

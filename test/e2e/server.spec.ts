@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { askToJoin, expectInRoom, expectPlaying, letIn, openFilm, openPage } from "./room";
 import { hashToken, randomId } from "../../shared/bytes";
-import { SILENT_AFTER, TAKEOVER_AFTER } from "../../shared/constants";
+import { SERVER_MAX_SOCKETS, SILENT_AFTER, TAKEOVER_AFTER } from "../../shared/constants";
 import { ALIVE, ALIVE_ANSWER, type FromServer, type Sealed, type ToServer } from "../../shared/signaling";
 
 const FORGETFUL = "http://localhost:8798";
@@ -261,7 +261,9 @@ test.describe("room server", () => {
     expect(await fast.next()).toEqual({ t: "error", code: "rate-limited" });
     await Promise.all([large.closed, fast.closed]);
 
-    const guests = await Promise.all(Array.from({ length: 19 }, () => open(baseURL!, roomId, { t: "guest" })));
+    const guests = await Promise.all(
+      Array.from({ length: SERVER_MAX_SOCKETS - 1 }, () => open(baseURL!, roomId, { t: "guest" })),
+    );
     await Promise.all(guests.map(async (guest) => expect(await guest.next()).toMatchObject({ t: "ready" })));
     const extra = await open(baseURL!, roomId, { t: "guest" });
     expect(await extra.next()).toEqual({ t: "error", code: "busy" });
