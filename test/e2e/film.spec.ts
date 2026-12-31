@@ -1,15 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectInSync, expectPlaying, measureSync, openRoom, seekTo } from "./room";
-
-const films = [
-  { file: "h264-aac.mp4", converted: null },
-  { file: "h264-aac.mkv", converted: null },
-  { file: "h264-ac3.mkv", converted: "AC3" },
-  { file: "h264-dts.mkv", converted: "DTS" },
-  { file: "h264-truehd.mkv", converted: "TRUEHD" },
-  { file: "hevc10-aac.mkv", converted: null },
-  { file: "h264-two-audio-subs.mkv", converted: null },
-];
+import { expectInSync, expectPlaying, films, measureSync, openRoom, seekTo } from "./room";
 
 for (const { file, converted } of films) {
   test(`${file} plays with sound on both sides`, async ({ browser }) => {
@@ -46,7 +36,7 @@ test("play, pause and seek from either side apply to both", async ({ browser }) 
   await Promise.all([expectPlaying(host), expectPlaying(guest)]);
 });
 
-for (const file of ["h264-aac.mkv", "h264-ac3.mkv", "h264-gop10.mkv", "h264-opengop.mkv", "hevc10-aac.mkv"]) {
+for (const file of ["h264-aac.mp4", "h264-aac.mkv", "h264-ac3.mkv", "h264-gop10.mkv", "h264-opengop.mkv", "hevc10-aac.mkv"]) {
   test(`ten random seeks in ${file} resume in sync`, async ({ browser }) => {
     const { host, guest } = await openRoom(browser, file);
     await host.getByRole("button", { name: "Play" }).click();
@@ -58,6 +48,8 @@ for (const file of ["h264-aac.mkv", "h264-ac3.mkv", "h264-gop10.mkv", "h264-open
       await seekTo(i % 2 ? host : guest, target);
       await expect.poll(() => guest.locator("video").evaluate((v: HTMLVideoElement, t) => v.currentTime > t + 0.05 && v.currentTime < t + 5, target)).toBe(true);
       const resumed = Date.now() - asked;
+      const loadedFrom = await guest.locator("video").evaluate((v: HTMLVideoElement) => v.buffered.start(0));
+      expect(loadedFrom).toBeGreaterThan(target - 65); // At most 30 s each side, plus one key frame interval
       const flashes = await measureSync(guest, 2.2);
       results.push(`${target}s: ${resumed} ms, sync ${flashes.map(({ beepOffset }) => beepOffset?.toFixed(0)).join("/")}`);
       expectInSync(flashes);

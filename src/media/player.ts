@@ -58,6 +58,8 @@ export interface FilmPlayerOptions {
 interface TrackFeed {
   timestamp: number;
   bytes: number;
+  /** Whether it's a video frame that playback can start from. */
+  keyFrame?: boolean;
   add: () => Promise<void>;
 }
 
@@ -88,8 +90,10 @@ export class FilmPlayer {
   /** Packets read but not played yet, and their total size, used to limit how much is held. */
   private ahead: { timestamp: number; bytes: number }[] = [];
   private bytesAhead = 0;
-  /** Loaded key frames this browser can start from, in seconds. */
-  private startPoints: number[] = [];
+  /** Times of the key frames read and not yet removed, in seconds. */
+  private keyFrames: number[] = [];
+  /** Whether film from before the last restart may still be loaded. */
+  private clearing = false;
   /** Source buffer operations must not overlap, so they wait for each other here. */
   private bufferQueue: Promise<void> = Promise.resolve();
 
@@ -184,6 +188,7 @@ export class FilmPlayer {
   private restart(time: number): void {
     const run = ++this.run;
     this.runStart = this.runEnd = time;
+    this.clearing = true;
     this.options.cancelReads?.();
     const previous = this.pumping;
     this.pumping = previous
@@ -208,16 +213,15 @@ export class FilmPlayer {
       }
       buffer.remove(0, Infinity);
     });
+    this.clearing = false;
     this.ahead = [];
     this.bytesAhead = 0;
-    this.startPoints = [];
+    this.keyFrames = [];
 
     const packets = new EncodedPacketSink(this.videoTrack);
-    // Chrome can't start from every key frame in the file: H.264 "open GOP" films have some that it treats as
-    // ordinary frames. Checking them gives the last one that this browser really can start from.
-    const checked = { verifyKeyPackets: true };
-    const keyPacket =
-      (await packets.getKeyPacket(time, checked)) ?? (await packets.getFirstKeyPacket(checked));
+    // The file's own key frame flags are trusted here. Mediabunny can check them, but in Chrome its check turns down
+    // the key frames of "open GOP" H.264, common on Blu-ray, which Chrome can in fact start from.
+    const keyPacket = (await packets.getKeyPacket(time)) ?? (await packets.getFirstKeyPacket());
     if (!keyPacket) {
       throw new Error("This film's video has no key frames, so it can't be played.");
     }
@@ -237,8 +241,7 @@ export class FilmPlayer {
     });
     const videoSource = new EncodedVideoPacketSource(this.videoTrack.codec!);
     output.addVideoTrack(videoSource, { rotation: this.videoTrack.rotation });
-    const onStartPoint = (timestamp: number) => this.startPoints.push(timestamp);
-    const feeds = [videoFeed(this.videoTrack, videoSource, packets, keyPacket, onStartPoint)];
+    const feeds = [videoFeed(this.videoTrack, videoSource, packets, keyPacket)];
     if (this.audio) {
       const { source, feed } = audioFeed(this.audio, keyPacket.timestamp);
       output.addAudioTrack(source);
@@ -261,12 +264,15 @@ export class FilmPlayer {
         if (!head || head.done) {
           break;
         }
-        const { timestamp, bytes, add } = head.value;
+        const { timestamp, bytes, keyFrame, add } = head.value;
         await this.waitForRoom(current);
         await add();
         this.runEnd = Math.max(this.runEnd, timestamp);
         this.ahead.push({ timestamp, bytes });
         this.bytesAhead += bytes;
+        if (keyFrame) {
+          this.keyFrames.push(timestamp);
+        }
         if (current()) {
           heads[next] = await feeds[next]!.next();
         }
@@ -323,12 +329,12 @@ export class FilmPlayer {
 
   private async removeBehind(seconds: number): Promise<void> {
     const limit = this.video.currentTime - seconds;
-    // Removing a frame also removes every later one that depends on it, so stop at a start point
-    const end = this.startPoints.findLast((timestamp) => timestamp <= limit);
+    // Removing a frame also removes every later one that depends on it, so stop at a key frame
+    const end = this.keyFrames.findLast((timestamp) => timestamp <= limit);
     const { buffered } = this.sourceBuffer;
     if (end !== undefined && buffered.length > 0 && buffered.start(0) < end - GAP_TOLERANCE) {
       await this.useBuffer((buffer) => buffer.remove(0, end));
-      this.startPoints = this.startPoints.filter((timestamp) => timestamp >= end);
+      this.keyFrames = this.keyFrames.filter((timestamp) => timestamp >= end);
     }
   }
 
@@ -370,7 +376,7 @@ export class FilmPlayer {
     const loaded = this.loadedUntil(time) > time;
     const atEnd = time >= this.filmDuration - GAP_TOLERANCE && this.runEnd >= time - CATCH_UP;
     const { buffered } = this.video;
-    const loadedEnd = buffered.length > 0 ? buffered.end(buffered.length - 1) : this.runStart;
+    const loadedEnd = buffered.length > 0 && !this.clearing ? buffered.end(buffered.length - 1) : this.runStart;
     const onItsWay = time >= loadedEnd - GAP_TOLERANCE && time <= this.runEnd + CATCH_UP;
     if (!loaded && !atEnd && !onItsWay) {
       this.restart(time);
@@ -405,17 +411,17 @@ async function* videoFeed(
   source: EncodedVideoPacketSource,
   packets: EncodedPacketSink,
   from: EncodedPacket,
-  onStartPoint: (timestamp: number) => void,
 ): AsyncGenerator<TrackFeed, void> {
   const meta = { decoderConfig: (await track.getDecoderConfig()) ?? undefined };
-  // Unchecked, so that key frames Chrome can't start from still end a fragment. Otherwise it could go on forever.
   for await (const packet of packets.packets(from)) {
     // Frames shown before the first key frame depend on film we skipped
     if (packet.timestamp >= from.timestamp) {
-      if (packet.type === "key" && (await track.determinePacketType(packet)) === "key") {
-        onStartPoint(packet.timestamp);
-      }
-      yield { timestamp: packet.timestamp, bytes: packet.byteLength, add: () => source.add(packet, meta) };
+      yield {
+        timestamp: packet.timestamp,
+        bytes: packet.byteLength,
+        keyFrame: packet.type === "key",
+        add: () => source.add(packet, meta),
+      };
     }
   }
   source.close();

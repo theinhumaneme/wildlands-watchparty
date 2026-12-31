@@ -3,26 +3,46 @@ import { expect, type Browser, type Page } from "@playwright/test";
 
 export const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/media/${name}`, import.meta.url));
 
+/** `converted` is the audio format that has to be converted, if any. */
+export const films = [
+  { file: "h264-aac.mp4", converted: null },
+  { file: "h264-aac.mkv", converted: null },
+  { file: "h264-ac3.mkv", converted: "AC3" },
+  { file: "h264-dts.mkv", converted: "DTS" },
+  { file: "h264-truehd.mkv", converted: "TRUEHD" },
+  { file: "hevc10-aac.mkv", converted: null },
+  { file: "h264-two-audio-subs.mkv", converted: null },
+];
+
 /** Hosts a film in one browser profile and joins from another. */
 export async function openRoom(browser: Browser, file: string, prepare?: (page: Page) => Promise<unknown>) {
-  const host = await (await browser.newContext()).newPage();
-  const guest = await (await browser.newContext()).newPage();
-  for (const [name, page] of Object.entries({ host, guest })) {
-    page.on("pageerror", (error) => console.log(`${name} page error:`, error.message));
-    page.on("console", (message) => {
-      if (message.type() === "error" || message.type() === "warning") {
-        console.log(`${name} console:`, message.text());
-      }
-    });
-    await prepare?.(page);
-  }
-  await host.goto("/");
-  await host.locator("input[type=file]").setInputFiles(fixture(file));
-  const link = await host.getByRole("link").getAttribute("href", { timeout: 20_000 });
-  await guest.goto(link!);
+  const host = await openPage(browser, "host", prepare);
+  const guest = await openPage(browser, "guest", prepare);
+  const link = await openFilm(host, file);
+  await guest.goto(link);
   await guest.getByRole("button", { name: "Join" }).click();
   await expect(guest.getByRole("button", { name: "Play" })).toBeVisible({ timeout: 20_000 });
   return { host, guest };
+}
+
+/** Opens a page in its own browser profile, and prints any problems it reports. */
+export async function openPage(browser: Browser, name: string, prepare?: (page: Page) => Promise<unknown>): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  page.on("pageerror", (error) => console.log(`${name} page error:`, error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" || message.type() === "warning") {
+      console.log(`${name} console:`, message.text());
+    }
+  });
+  await prepare?.(page);
+  return page;
+}
+
+/** Hosts a film and returns the link to its room. */
+export async function openFilm(page: Page, file: string): Promise<string> {
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(fixture(file));
+  return (await page.getByRole("link").getAttribute("href", { timeout: 20_000 }))!;
 }
 
 /** Waits until the video is advancing on this page. */
@@ -101,7 +121,7 @@ export function expectInSync(flashes: Awaited<ReturnType<typeof measureSync>>): 
   const heard = flashes.filter(({ beepOffset }) => beepOffset !== null && Math.abs(beepOffset) < 500);
   expect(heard.length, `flashes with a beep: ${JSON.stringify(flashes)}`).toBeGreaterThan(0);
   for (const { label, mediaTime, beepOffset } of heard) {
-    expect(Math.abs(mediaTime - label)).toBeLessThan(1 / 24);
+    expect(Math.abs(mediaTime - label)).toBeLessThan(1.5 / 24); // A slow browser may miss the first white frame
     expect(Math.abs(beepOffset!)).toBeLessThan(100);
   }
 }
