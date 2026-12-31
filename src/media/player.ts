@@ -1,0 +1,465 @@
+/*
+ * Adapted from howardchung/watchparty, src/utils/clientTranscode.ts (MIT).
+ * See licenses/howardchung-watchparty.txt.
+ *
+ * Changed: the video is only ever copied, packets keep the film's own timestamps, the buffer is limited by size as
+ * well as time, a seek outside the buffer cancels the reads it made useless, and iPhone's ManagedMediaSource is used
+ * where there is no MediaSource.
+ */
+import {
+  ALL_FORMATS,
+  AppendOnlyStreamTarget,
+  AudioSampleSink,
+  AudioSampleSource,
+  canEncodeAudio,
+  EncodedAudioPacketSource,
+  EncodedPacketSink,
+  EncodedVideoPacketSource,
+  Input,
+  Mp4OutputFormat,
+  Output,
+  QUALITY_HIGH,
+  type AudioSource,
+  type InputAudioTrack,
+  type InputVideoTrack,
+  type Source,
+} from "mediabunny";
+import { BUFFER_AHEAD_BYTES, BUFFER_AHEAD_SECONDS, BUFFER_BEHIND } from "../../shared/constants";
+import { loadAudioDecoder } from "./decoders";
+
+/** Browsers start playing when the playhead is this close to loaded film, in seconds. */
+const GAP_TOLERANCE = 0.1;
+/** A seek this far past the last packet read, in seconds, waits for it instead of restarting. */
+const CATCH_UP = 2;
+const CONVERTED_AUDIO = { numberOfChannels: 2, sampleRate: 48_000 };
+const CONVERTED_CODECS = [
+  { codec: "aac", mime: "mp4a.40.2" },
+  { codec: "opus", mime: "opus" },
+] as const;
+
+declare global {
+  interface Window {
+    ManagedMediaSource?: typeof MediaSource;
+  }
+}
+
+export interface FilmPlayerOptions {
+  source: Source;
+  video: HTMLVideoElement;
+  startTime?: number;
+  /** Drops reads still in progress. Called when a seek makes them useless. */
+  cancelReads?: () => void;
+  /** Called if playback breaks after `start` has resolved. */
+  onError: (error: Error) => void;
+}
+
+/** Packets of one track, in decode order, already in a form the output accepts. */
+interface TrackFeed {
+  timestamp: number;
+  add: () => Promise<void>;
+}
+
+interface AudioPlan {
+  track: InputAudioTrack;
+  mime: string;
+  /** The codec to convert to, or null to copy the track. */
+  convertTo: (typeof CONVERTED_CODECS)[number]["codec"] | null;
+}
+
+/** Repackages a film as fragmented MP4 and plays it in a video element, reading only what it needs. */
+export class FilmPlayer {
+  private readonly input: Input;
+  private readonly video: HTMLVideoElement;
+  private mediaSource!: MediaSource;
+  private sourceBuffer!: SourceBuffer;
+  private objectUrl = "";
+  private videoTrack!: InputVideoTrack;
+  private audio: AudioPlan | null = null;
+  private filmDuration = 0;
+
+  /** Goes up on every restart. Work that belongs to an older run stops as soon as it notices. */
+  private run = 0;
+  private pumping: Promise<void> = Promise.resolve();
+  /** The span of film the current run has read, in seconds. */
+  private runStart = 0;
+  private runEnd = 0;
+  /** Loaded fragments, used to limit how many bytes are held ahead. */
+  private fragments: { start: number; bytes: number }[] = [];
+  /** Source buffer operations must not overlap, so they wait for each other here. */
+  private bufferQueue: Promise<void> = Promise.resolve();
+
+  constructor(private readonly options: FilmPlayerOptions) {
+    this.video = options.video;
+    this.input = new Input({ source: options.source, formats: ALL_FORMATS });
+  }
+
+  /** Whether the audio had to be converted, and from what. Null when it is copied or there is none. */
+  get convertedAudio(): string | null {
+    return this.audio?.convertTo ? this.audio.track.codec : null;
+  }
+
+  get duration(): number {
+    return this.filmDuration;
+  }
+
+  async start(): Promise<void> {
+    const videoTrack = await this.input.getPrimaryVideoTrack();
+    if (videoTrack?.codec !== "avc" && videoTrack?.codec !== "hevc") {
+      throw new Error("This file's video isn't H.264 or HEVC, so browsers can't play it.");
+    }
+    this.videoTrack = videoTrack;
+    this.audio = await this.planAudio();
+    this.filmDuration =
+      (await this.input.getDurationFromMetadata()) ?? (await this.input.computeDuration());
+
+    const videoCodec = await videoTrack.getCodecParameterString();
+    const mime = `video/mp4; codecs="${[videoCodec, this.audio?.mime].filter(Boolean).join(",")}"`;
+    await this.openMediaSource(mime);
+    this.video.addEventListener("seeking", this.onSeeking);
+    this.video.addEventListener("waiting", this.onWaiting);
+    const startTime = Math.min(this.options.startTime ?? 0, this.filmDuration);
+    if (startTime > 0) {
+      this.video.currentTime = startTime;
+    }
+    this.restart(startTime);
+  }
+
+  stop(): void {
+    this.run = -1;
+    this.video.removeEventListener("seeking", this.onSeeking);
+    this.video.removeEventListener("waiting", this.onWaiting);
+    this.input.dispose();
+    if (this.objectUrl) {
+      this.video.removeAttribute("src");
+      this.video.load();
+      URL.revokeObjectURL(this.objectUrl);
+    }
+  }
+
+  private async openMediaSource(mime: string): Promise<void> {
+    // iPhone has only ManagedMediaSource, which refuses to open while AirPlay is possible
+    const Implementation = window.MediaSource ?? window.ManagedMediaSource;
+    if (!Implementation) {
+      throw new Error("This browser can't play films here. Try the latest Chrome or Safari.");
+    }
+    if (!window.MediaSource) {
+      this.video.disableRemotePlayback = true;
+    }
+    if (!Implementation.isTypeSupported(mime)) {
+      throw new Error(`This browser can't play this film's format (${mime}).`);
+    }
+    this.mediaSource = new Implementation();
+    this.objectUrl = URL.createObjectURL(this.mediaSource);
+    const opened = new Promise((resolve) =>
+      this.mediaSource.addEventListener("sourceopen", resolve, { once: true }),
+    );
+    this.video.src = this.objectUrl;
+    await opened;
+    this.mediaSource.duration = this.filmDuration;
+    this.sourceBuffer = this.mediaSource.addSourceBuffer(mime);
+  }
+
+  /** Picks the first audio track this browser can play, copying it if possible. */
+  private async planAudio(): Promise<AudioPlan | null> {
+    const primary = await this.input.getPrimaryAudioTrack();
+    if (!primary) {
+      return null;
+    }
+    const others = (await this.input.getAudioTracks()).filter((track) => track !== primary);
+    for (const track of [primary, ...others]) {
+      const plan = await planTrack(track);
+      if (plan) {
+        return plan;
+      }
+    }
+    throw new Error("This browser can't play any of this film's audio tracks.");
+  }
+
+  /** Throws away what's loaded and starts again from the last key frame at or before `time`. */
+  private restart(time: number): void {
+    const run = ++this.run;
+    this.runStart = this.runEnd = time;
+    this.options.cancelReads?.();
+    const previous = this.pumping;
+    this.pumping = previous
+      .then(() => this.pump(time, run))
+      .catch((error: unknown) => {
+        // Canceling its reads makes a replaced run fail, which is expected
+        if (run === this.run) {
+          this.options.onError(error instanceof Error ? error : new Error(String(error)));
+          this.stop();
+        }
+      });
+  }
+
+  private async pump(time: number, run: number): Promise<void> {
+    const current = () => run === this.run;
+    if (!current()) {
+      return;
+    }
+    await this.useBuffer((buffer) => {
+      if (this.mediaSource.readyState === "open") {
+        buffer.abort(); // Forget any half-finished fragment
+      }
+      buffer.remove(0, Infinity);
+    });
+    this.fragments = [];
+
+    const packets = new EncodedPacketSink(this.videoTrack);
+    const checked = { verifyKeyPackets: true };
+    const keyPacket =
+      (await packets.getKeyPacket(time, checked)) ?? (await packets.getFirstKeyPacket(checked));
+    if (!keyPacket) {
+      throw new Error("This film's video has no key frames, so it can't be played.");
+    }
+    if (!current()) {
+      return;
+    }
+    this.runStart = this.runEnd = keyPacket.timestamp;
+    if (keyPacket.timestamp > this.video.currentTime + GAP_TOLERANCE) {
+      this.video.currentTime = keyPacket.timestamp; // The film's video starts late
+    }
+
+    const output = new Output({
+      format: new Mp4OutputFormat({
+        fastStart: "fragmented",
+        onMoof: (_data, _position, start) => this.fragments.push({ start, bytes: 0 }),
+      }),
+      target: new AppendOnlyStreamTarget(
+        new WritableStream<Uint8Array>({ write: (chunk) => this.append(chunk, current) }),
+      ),
+    });
+    const videoSource = new EncodedVideoPacketSource(this.videoTrack.codec!);
+    output.addVideoTrack(videoSource, { rotation: this.videoTrack.rotation });
+    const feeds = [videoFeed(this.videoTrack, videoSource, packets, keyPacket)];
+    if (this.audio) {
+      const { source, feed } = audioFeed(this.audio, keyPacket.timestamp);
+      output.addAudioTrack(source);
+      feeds.push(feed);
+    }
+
+    try {
+      await output.start();
+      // Take from whichever track is behind, so each fragment holds matching video and audio
+      const heads = await Promise.all(feeds.map((feed) => feed.next()));
+      while (current()) {
+        let next = -1;
+        heads.forEach((head, index) => {
+          const best = heads[next];
+          if (!head.done && (!best || best.done || head.value.timestamp < best.value.timestamp)) {
+            next = index;
+          }
+        });
+        const head = heads[next];
+        if (!head || head.done) {
+          break;
+        }
+        await this.waitForRoom(current);
+        await head.value.add();
+        this.runEnd = Math.max(this.runEnd, head.value.timestamp);
+        if (current()) {
+          heads[next] = await feeds[next]!.next();
+        }
+      }
+      if (current()) {
+        await output.finalize();
+        await this.bufferQueue;
+        if (current() && this.mediaSource.readyState === "open") {
+          this.mediaSource.endOfStream();
+        }
+      }
+    } finally {
+      await Promise.all(feeds.map((feed) => feed.return(undefined)));
+      if (output.state !== "finalized") {
+        await output.cancel();
+      }
+    }
+  }
+
+  private async append(chunk: Uint8Array, current: () => boolean): Promise<void> {
+    const fragment = this.fragments.at(-1);
+    if (fragment) {
+      fragment.bytes += chunk.byteLength;
+    }
+    await this.removeBehind(BUFFER_BEHIND);
+    while (current()) {
+      try {
+        await this.useBuffer((buffer) => {
+          if (current()) {
+            buffer.appendBuffer(chunk as Uint8Array<ArrayBuffer>);
+          }
+        });
+        return;
+      } catch (error) {
+        if (!(error instanceof DOMException) || error.name !== "QuotaExceededError") {
+          throw error;
+        }
+        // The browser allows less than we asked for. Free what's been watched and wait for more to be.
+        await this.removeBehind(1);
+        await sleep(250);
+      }
+    }
+  }
+
+  private async waitForRoom(current: () => boolean): Promise<void> {
+    while (current()) {
+      const now = this.video.currentTime;
+      const secondsAhead = this.loadedUntil(now) - now;
+      const bytesAhead = this.fragments.reduce(
+        (total, { start, bytes }) => (start > now ? total + bytes : total),
+        0,
+      );
+      if (secondsAhead < BUFFER_AHEAD_SECONDS && bytesAhead < BUFFER_AHEAD_BYTES) {
+        return;
+      }
+      await sleep(250);
+    }
+  }
+
+  private async removeBehind(seconds: number): Promise<void> {
+    const end = this.video.currentTime - seconds;
+    const buffered = this.sourceBuffer.buffered;
+    // Removing in steps of a few seconds avoids doing it on every append
+    if (buffered.length > 0 && end - buffered.start(0) > Math.min(seconds, 5)) {
+      await this.useBuffer((buffer) => buffer.remove(0, end));
+      this.fragments = this.fragments.filter(({ start }) => start > end - BUFFER_BEHIND);
+    }
+  }
+
+  /** Runs a source buffer operation after the ones before it, and waits for it to finish. */
+  private useBuffer(operation: (buffer: SourceBuffer) => void): Promise<void> {
+    const buffer = this.sourceBuffer;
+    const result = this.bufferQueue.then(async () => {
+      operation(buffer);
+      if (buffer.updating) {
+        const listeners = new AbortController();
+        await new Promise<void>((resolve, reject) => {
+          const { signal } = listeners;
+          buffer.addEventListener("updateend", () => resolve(), { signal });
+          buffer.addEventListener("error", () => reject(new Error("The browser rejected the film's data.")), { signal });
+        }).finally(() => listeners.abort());
+      }
+    });
+    this.bufferQueue = result.catch(() => undefined);
+    return result;
+  }
+
+  /** The end of the loaded film around `time`, or `time` itself if nothing is loaded there. */
+  private loadedUntil(time: number): number {
+    const { buffered } = this.video;
+    for (let i = 0; i < buffered.length; i++) {
+      if (buffered.start(i) - GAP_TOLERANCE <= time && time < buffered.end(i)) {
+        return buffered.end(i);
+      }
+    }
+    return time;
+  }
+
+  private readonly onSeeking = (): void => this.restartIfMissing(this.video.currentTime);
+
+  /** Playback ran dry. That's normal at the end of what's been read, but not after the browser drops data. */
+  private readonly onWaiting = (): void => this.restartIfMissing(this.video.currentTime);
+
+  private restartIfMissing(time: number): void {
+    const loaded = this.loadedUntil(time) > time;
+    const atEnd = time >= this.filmDuration - GAP_TOLERANCE && this.runEnd >= time - CATCH_UP;
+    const { buffered } = this.video;
+    const loadedEnd = buffered.length > 0 ? buffered.end(buffered.length - 1) : this.runStart;
+    const onItsWay = time >= loadedEnd - GAP_TOLERANCE && time <= this.runEnd + CATCH_UP;
+    if (!loaded && !atEnd && !onItsWay) {
+      this.restart(time);
+    }
+  }
+}
+
+async function planTrack(track: InputAudioTrack): Promise<AudioPlan | null> {
+  const Implementation = window.MediaSource ?? window.ManagedMediaSource;
+  const mime = await track.getCodecParameterString();
+  const fitsMp4 = track.codec !== null && new Mp4OutputFormat().getSupportedCodecs().includes(track.codec);
+  if (mime && fitsMp4 && Implementation?.isTypeSupported(`audio/mp4; codecs="${mime}"`)) {
+    return { track, mime, convertTo: null };
+  }
+  await loadAudioDecoder(track.codec);
+  if (!(await track.canDecode())) {
+    return null;
+  }
+  for (const candidate of CONVERTED_CODECS) {
+    if (
+      Implementation?.isTypeSupported(`audio/mp4; codecs="${candidate.mime}"`) &&
+      (await canEncodeAudio(candidate.codec, CONVERTED_AUDIO))
+    ) {
+      return { track, mime: candidate.mime, convertTo: candidate.codec };
+    }
+  }
+  return null;
+}
+
+async function* videoFeed(
+  track: InputVideoTrack,
+  source: EncodedVideoPacketSource,
+  packets: EncodedPacketSink,
+  from: Parameters<EncodedPacketSink["packets"]>[0] & {},
+): AsyncGenerator<TrackFeed, void> {
+  const meta = { decoderConfig: (await track.getDecoderConfig()) ?? undefined };
+  for await (const packet of packets.packets(from, undefined, { verifyKeyPackets: true })) {
+    // Frames shown before the first key frame depend on film we skipped
+    if (packet.timestamp >= from.timestamp) {
+      yield { timestamp: packet.timestamp, add: () => source.add(packet, meta) };
+    }
+  }
+  source.close();
+}
+
+function audioFeed(
+  { track, convertTo }: AudioPlan,
+  from: number,
+): { source: AudioSource; feed: AsyncGenerator<TrackFeed, void> } {
+  if (convertTo) {
+    const source = new AudioSampleSource({
+      codec: convertTo,
+      quality: QUALITY_HIGH,
+      transform: CONVERTED_AUDIO,
+    });
+    return { source, feed: convertedAudioFeed(track, source, from) };
+  }
+  const source = new EncodedAudioPacketSource(track.codec!);
+  return { source, feed: copiedAudioFeed(track, source, from) };
+}
+
+async function* copiedAudioFeed(
+  track: InputAudioTrack,
+  source: EncodedAudioPacketSource,
+  from: number,
+): AsyncGenerator<TrackFeed, void> {
+  const meta = { decoderConfig: (await track.getDecoderConfig()) ?? undefined };
+  const packets = new EncodedPacketSink(track);
+  const first = (await packets.getKeyPacket(from)) ?? (await packets.getFirstKeyPacket());
+  if (first) {
+    for await (const packet of packets.packets(first)) {
+      // Audio before zero is encoder padding and must not be heard
+      if (packet.timestamp >= 0) {
+        yield { timestamp: packet.timestamp, add: () => source.add(packet, meta) };
+      }
+    }
+  }
+  source.close();
+}
+
+async function* convertedAudioFeed(
+  track: InputAudioTrack,
+  source: AudioSampleSource,
+  from: number,
+): AsyncGenerator<TrackFeed, void> {
+  for await (const sample of new AudioSampleSink(track).samples(from)) {
+    yield {
+      timestamp: sample.timestamp,
+      add: async () => {
+        await source.add(sample);
+        sample.close();
+      },
+    };
+  }
+  source.close();
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
