@@ -818,9 +818,6 @@ main:has(.player-area[hidden]):not(:has(.dusk, .side)) .status:not(:empty) {
 .side {
   view-transition-name: side;
 }
-::view-transition {
-  pointer-events: none; /* Everything can be used right away */
-}
 ::view-transition-old(root),
 ::view-transition-new(root) {
   animation-duration: 1.3s;

@@ -40,6 +40,9 @@ const isToServer: Check<ToServer> = either(
 
 const STUN_ONLY: IceServer[] = [{ urls: "stun:stun.cloudflare.com:3478" }];
 const TURN_LIFETIME_SECONDS = 12 * 60 * 60;
+/** How long the same credentials are given out, and how long asking for them may take, in milliseconds. */
+const TURN_REUSED_FOR = 60 * 60 * 1000;
+const TURN_LIMIT = 5000;
 
 /**
  * Introduces browsers to each other, without being able to read what they say. A socket has no peer ID until it says
@@ -49,6 +52,8 @@ const TURN_LIFETIME_SECONDS = 12 * 60 * 60;
 export class Room extends DurableObject<Env> {
   /** Messages per socket in the current second. Losing this when the object sleeps is fine: that takes a quiet spell. */
   private readonly recent = new WeakMap<WebSocket, { second: number; count: number }>();
+  /** The last relay credentials. Losing these too is fine. */
+  private relays?: { at: number; servers: IceServer[] };
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -227,24 +232,35 @@ export class Room extends DurableObject<Env> {
     if (!TURN_KEY_ID || !TURN_API_TOKEN) {
       return STUN_ONLY;
     }
-    const response = await fetch(
-      `https://rtc.live.cloudflare.com/v1/turn/keys/${TURN_KEY_ID}/credentials/generate-ice-servers`,
-      {
-        method: "POST",
-        headers: { Authorization: `Bearer ${TURN_API_TOKEN}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ ttl: TURN_LIFETIME_SECONDS }),
-      },
-    );
-    if (!response.ok) {
-      console.error(`TURN credentials request failed with status ${response.status}`);
+    if (this.relays && Date.now() - this.relays.at < TURN_REUSED_FOR) {
+      return this.relays.servers;
+    }
+    try {
+      const response = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${TURN_KEY_ID}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${TURN_API_TOKEN}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ ttl: TURN_LIFETIME_SECONDS }),
+          signal: AbortSignal.timeout(TURN_LIMIT),
+        },
+      );
+      if (!response.ok) {
+        throw new Error(`status ${response.status}`);
+      }
+      const { iceServers } = await response.json<{ iceServers: IceServer[] }>();
+      // Browsers block port 53, and trying it only slows connecting down
+      const servers = iceServers.map((server) => ({
+        ...server,
+        urls: [server.urls].flat().filter((url) => !/:53(\?|$)/.test(url)),
+      }));
+      this.relays = { at: Date.now(), servers };
+      return servers;
+    } catch (error) {
+      // Most people can connect without a relay, so nobody should be kept waiting for one
+      console.error("TURN credentials request failed:", error instanceof Error ? error.message : "unknown error");
       return STUN_ONLY;
     }
-    const { iceServers } = await response.json<{ iceServers: IceServer[] }>();
-    // Browsers block port 53, and trying it only slows connecting down
-    return iceServers.map((server) => ({
-      ...server,
-      urls: [server.urls].flat().filter((url) => !/:53(\?|$)/.test(url)),
-    }));
   }
 
   private socketsOf(peerId: string): WebSocket[] {

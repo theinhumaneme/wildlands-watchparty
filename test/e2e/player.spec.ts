@@ -10,7 +10,7 @@ import {
   seekTo,
 } from "./room";
 
-for (const { file } of [...films, { file: "h264-opengop.mkv" }]) {
+for (const { file } of [...films, { file: "h264-opengop.mkv" }, { file: "h264-gop45.mkv" }]) {
   test(`${file} plays and seeks for the host alone`, async ({ browser, browserName }) => {
     test.skip(browserName === "firefox" && file.startsWith("hevc"), "Firefox can't seek in it, see the test below");
     const page = await openPage(browser, "host");

@@ -39,6 +39,9 @@ ff -f lavfi -i "$picture" -i "$out/h264-aac.mp4" -map 0:v -map 1:a -c:v libx265 
   -x265-params "keyint=48:log-level=error" -c:a copy "$out/hevc10-aac.mkv" &
 ff -f lavfi -i "$picture" -i "$out/h264-aac.mp4" -map 0:v -map 1:a -c:v libx264 -preset veryfast -pix_fmt yuv420p \
   -g 240 -keyint_min 240 -sc_threshold 0 -c:a copy "$out/h264-gop10.mkv" &
+# Key frames further apart than anyone loads ahead
+ff -f lavfi -i "$picture" -i "$out/h264-aac.mp4" -map 0:v -map 1:a -c:v libx264 -preset veryfast -pix_fmt yuv420p \
+  -g 1080 -keyint_min 1080 -sc_threshold 0 -c:a copy "$out/h264-gop45.mkv" &
 ff -f lavfi -i "$picture" -i "$out/h264-aac.mp4" -map 0:v -map 1:a "${x264[@]}" -x264-params "open-gop=1" -c:a copy "$out/h264-opengop.mkv" &
 
 srt="$out/lines.srt"

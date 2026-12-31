@@ -64,8 +64,10 @@ export class Signaling {
   /** Asks the server how to connect past firewalls. Only the host may. */
   iceServers(): Promise<IceServer[]> {
     return new Promise((resolve) => {
-      this.iceRequests.push(resolve);
-      this.send({ t: "ice" });
+      // One answer is for everyone who is waiting for it
+      if (this.iceRequests.push(resolve) === 1) {
+        this.send({ t: "ice" });
+      }
     });
   }
 

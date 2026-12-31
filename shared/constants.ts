@@ -15,6 +15,9 @@ export const RESUME_BUFFER = 5;
 /** Film loaded ahead of the playhead: whichever limit is reached first. */
 export const BUFFER_AHEAD_SECONDS = 30;
 export const BUFFER_AHEAD_BYTES = 80 * 1024 * 1024;
+/** Film that can be played at once is loaded at least this far ahead, in seconds, up to this many bytes. */
+export const PLAYABLE_AHEAD = 10;
+export const BUFFER_AHEAD_MOST = 2 * BUFFER_AHEAD_BYTES;
 /** The same while the film waits for someone, so that they get the upload first. More than `AHEAD_LOW`. */
 export const WAITING_AHEAD_SECONDS = 12;
 /** Film kept behind the playhead, in seconds. */

@@ -45,6 +45,14 @@ export async function openRoomWith(browser: Browser, names: string[], file = "h2
   for (const name of names) {
     await expect(person(host, name)).not.toContainText("loading");
   }
+  // Until the film has been revealed, nothing can be clicked
+  await Promise.all(
+    [host, ...guests].map((page) =>
+      page.evaluate(
+        () => (document as { activeViewTransition?: ViewTransition | null }).activeViewTransition?.finished,
+      ),
+    ),
+  );
   return { host, guests, link };
 }
 

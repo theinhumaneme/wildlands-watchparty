@@ -26,7 +26,14 @@ import {
   type InputVideoTrack,
   type Source,
 } from "mediabunny";
-import { DELAY_MERGE, BUFFER_AHEAD_BYTES, BUFFER_AHEAD_SECONDS, BUFFER_BEHIND } from "../../shared/constants";
+import {
+  BUFFER_AHEAD_BYTES,
+  BUFFER_AHEAD_MOST,
+  BUFFER_AHEAD_SECONDS,
+  BUFFER_BEHIND,
+  DELAY_MERGE,
+  PLAYABLE_AHEAD,
+} from "../../shared/constants";
 import type { AudioTrack } from "../../shared/tracks";
 import { cannotPlay, videoKind, type VideoKind } from "./codec";
 import { loadAudioDecoder } from "./decoders";
@@ -431,6 +438,12 @@ export class FilmPlayer {
       }
       // Counts what's been read, not what the browser has finished loading, which can be far behind
       if (this.runEnd - now < this.aheadLimit && this.bytesAhead < BUFFER_AHEAD_BYTES) {
+        return;
+      }
+      // Film is only passed to the browser up to a key frame. Some films have them so far apart that stopping at the
+      // usual limits would leave nothing to play.
+      const playable = this.keyFrames.at(-1) ?? this.runStart;
+      if (playable - now < PLAYABLE_AHEAD && this.bytesAhead < BUFFER_AHEAD_MOST) {
         return;
       }
       // Some browsers silently drop film they can't start from, such as Firefox with HEVC that has few full key frames

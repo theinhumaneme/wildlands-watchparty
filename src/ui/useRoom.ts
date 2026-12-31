@@ -22,7 +22,13 @@ export function useRoom(video: RefObject<HTMLVideoElement | null>) {
   const held = useRef<Partial<Status>[]>(undefined);
 
   useEffect(() => {
-    loadRooms().catch(() => undefined); // Tried again when it's needed
+    const load = () => void loadRooms().catch(() => undefined); // Tried again when it's needed
+    if (location.pathname !== "/") {
+      return load();
+    }
+    // Many people only look at the first page
+    addEventListener("focusin", load, { once: true });
+    return () => removeEventListener("focusin", load);
   }, []);
   useEffect(() => {
     const close = () => opened.current?.close();
@@ -63,7 +69,12 @@ export function useRoom(video: RefObject<HTMLVideoElement | null>) {
         }
         // Between the camp and the film: theme.css has the sheet grow into the screen
         held.current = changes;
-        document.startViewTransition(() => flushSync(apply)).ready.catch(() => undefined); // Then it changes at once
+        const reveal = document.startViewTransition(() => flushSync(apply));
+        reveal.ready.catch(() => undefined); // Then it changes at once
+        // Nothing that moves can be clicked meanwhile, so whoever tries doesn't have to wait
+        const skip = () => reveal.skipTransition();
+        addEventListener("pointerdown", skip);
+        void reveal.finished.finally(() => removeEventListener("pointerdown", skip));
       };
       held.current = undefined;
       hasFilm.current = false;

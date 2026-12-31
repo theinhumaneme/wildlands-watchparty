@@ -18,6 +18,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   with a room's link got in without being approved. Milestone 2, deployed the same day, fixed both.
 - **Milestones 4 and 5 deployed on 2026-12-31**, version `d3ddce81`. Against the live site 55 browser tests passed. Two were
   skipped because they need the local server.
+- **New look, name and film reveal deployed on 2026-12-31**, version `fcba7bc6`. The tests that open a film had passed on
+  this computer, and on the live site only the files were checked.
 
 ## Joining and encryption
 
@@ -87,6 +89,8 @@ and changing hosts is out of scope.
   back to the start of the film.
 - **A fragment is one key frame interval.** Mediabunny only ends a fragment at a key frame, so after a seek the whole
   interval must arrive before playback resumes. With key frames 10 seconds apart at 20 Mbps, that's 25 MB.
+- **Loading goes past its limits for films with rare key frames**, until 10 seconds can be played or 160 MB are waiting.
+  Stopping at 30 seconds, or 12 while someone is waited for, left films with longer intervals stuck before the start.
 - **A seek cancels reads** by failing the open ones, since Mediabunny has no way to cancel a read itself.
 
 - **The seek bar stays where it was put** until the film is there, for at most 5 seconds. The film follows the host's
@@ -178,6 +182,12 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
 - **Fine as they are:** a film starts in 0.2–0.3 seconds, also with converted sound. Playing keeps the page's main thread 1–4%
   busy, for a host with nine guests too. A 36 Mbps film goes to one guest at about 350 Mbps. Subtitles in an 800 MB film are
   found in 2 to 2.5 seconds. Nothing here is slow enough for WebAssembly of our own to help.
+- **Looked at and left alone.** A guest's smallest read fetches a megabyte, because reading ahead is what makes seeking
+  and full speed work over a long distance, and the pieces are kept. Saving the room every 5 seconds takes too little
+  time to measure in it. On the first page the player is loaded once someone starts using the page, and on an invitation
+  right away.
+- **Relay credentials are reused for an hour** in each room, and if they can't be had within 5 seconds people connect
+  without. Only tested without a relay, since there is none set up.
 
 ## Reused code
 

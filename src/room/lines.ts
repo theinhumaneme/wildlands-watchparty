@@ -23,9 +23,13 @@ export class SubtitleLines {
 
   /** What to show at this time, in the order it appears. */
   at(track: number, time: number): string[] {
-    return this.of(track)
-      .filter(({ start, end }) => start <= time && time < end)
-      .sort((a, b) => a.start - b.start)
-      .map(({ text }) => text);
+    const shown: SubtitleLine[] = [];
+    // Asked many times a second, so without copying every line of the film
+    for (const line of this.byTrack.get(track)?.values() ?? []) {
+      if (line.start <= time && time < line.end) {
+        shown.push(line);
+      }
+    }
+    return shown.sort((a, b) => a.start - b.start).map(({ text }) => text);
   }
 }

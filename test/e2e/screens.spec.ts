@@ -69,6 +69,20 @@ test("the sheet grows into the screen for everyone, except for who doesn't want 
   expect([await changes(host), await changes(ana), await changes(bo)]).toEqual([1, 1, 0]);
 });
 
+test("a click ends the reveal at once", async ({ browser }) => {
+  const page = await openPage(browser, "host");
+  await openEmpty(page);
+  await pickFilm(page, fixture("h264-aac.mkv"));
+  const isRevealing = () =>
+    page.evaluate(() => !!(document as { activeViewTransition?: ViewTransition | null }).activeViewTransition);
+  await expect.poll(isRevealing, { intervals: [20] }).toBe(true);
+  await page.waitForTimeout(100);
+  expect(await isRevealing()).toBe(true);
+  await page.mouse.click(300, 300);
+  await page.waitForTimeout(100);
+  expect(await isRevealing()).toBe(false);
+});
+
 test("a file that can't be used says why, and another can be picked", async ({ browser }) => {
   const page = await openPage(browser, "host");
   await openEmpty(page);
