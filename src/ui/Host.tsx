@@ -91,10 +91,12 @@ function Start({ open }: { open: (name: string, file: File, saved?: SavedRoom) =
             works. A different film starts from the beginning.
           </p>
           <FilmField label="Pick the film again" onPick={(file) => open(saved.name, file, saved)} />
-          <button onClick={() => forget(saved.roomId)}>Forget this room</button>
-          <h2>Or start a new one</h2>
+          <p>
+            <button onClick={() => forget(saved.roomId)}>Forget this room</button>
+          </p>
         </section>
       )}
+      {saved && <h2>Or start a new room</h2>}
       <form onSubmit={(event) => event.preventDefault()}>
         <NameField value={name} onChange={setName} />
         <FilmField label="MP4 or MKV file" isDisabled={!cleaned} onPick={(file) => open(cleaned, file)} />

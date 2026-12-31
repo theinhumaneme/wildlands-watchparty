@@ -34,6 +34,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 
 ## Staying together
 
+- **Measured:** five people on one computer stayed within 200 ms over 585 checks in ten minutes. The largest gap was right
+  after the test pushed one of them half a second away on purpose. It ended at 31 ms. Real networks weren't tested.
 - **Coming back from being away counts as joining late.** The spec doesn't say. Otherwise everyone would stop whenever
   someone unlocks their phone.
 - **A guest who falls far behind jumps only when it can play or has 5 seconds loaded.** Jumping sooner would throw away
