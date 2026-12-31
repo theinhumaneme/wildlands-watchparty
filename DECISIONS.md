@@ -22,6 +22,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   this computer, and on the live site only the files were checked.
 - **Speed, phone layout, security and long distances deployed on 2026-12-31**, version `1f6f6aca`. On the live site the files
   were compared, and a film played for a guest at a simulated 250 ms with 1% of packets lost.
+- **Faster checks and HEVC in Firefox deployed on 2026-12-31**, version `2ad65dfd`. On the live site the files were compared,
+  and three tests passed: a guest at a simulated 250 ms, a Firefox guest, and an HEVC film playing on in Firefox.
 
 ## Joining and encryption
 
