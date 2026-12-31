@@ -444,7 +444,8 @@ video {
   pointer-events: none;
   transition: opacity var(--quick);
 }
-.icon-button:last-child .tip {
+.icon-button:last-child .tip,
+.tuning .tip {
   right: 0;
 }
 .icon-button:is(:hover, :focus-visible) .tip {
@@ -541,7 +542,7 @@ video {
   margin-top: 0.75rem;
   transition: opacity var(--quick);
 }
-.tracks > span {
+.track {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -563,7 +564,7 @@ video {
 }
 .tuning > .panel {
   position-anchor: --tuning;
-  position-area: top span-right;
+  position-area: bottom span-right;
   position-try-fallbacks: flip-block, flip-inline;
   width: 17rem;
   margin: 0.5rem 0;
@@ -672,10 +673,10 @@ video {
   .row .main {
     flex: 1;
   }
-  .tracks > span:not([role]) {
+  .track {
     flex: 1 0 100%;
   }
-  .tracks > span:not([role]) > label {
+  .track > label {
     width: 4.5rem;
   }
   .tracks select {

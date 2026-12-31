@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { askToJoin, expectInRoom, expectPlaying, letIn, openFilm, openPage } from "./room";
@@ -87,7 +87,9 @@ test("the server sees and stores nothing private", async ({ browser, baseURL }) 
 function readAll(folder: string): string {
   return readdirSync(folder, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => readFileSync(join(entry.parentPath, entry.name), "latin1"))
+    .map((entry) => join(entry.parentPath, entry.name))
+    .filter((path) => existsSync(path)) // Other rooms' temporary files come and go
+    .map((path) => readFileSync(path, "latin1"))
     .join("\n");
 }
 

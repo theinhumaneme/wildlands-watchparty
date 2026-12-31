@@ -240,6 +240,12 @@ test("every screen fits a phone 360 pixels wide, with chat below the film", asyn
     const film = (await page.locator("video").boundingBox())!;
     const chat = (await page.getByRole("log").boundingBox())!;
     expect(chat.y).toBeGreaterThan(film.y + film.height);
+    for (const settings of ["Audio delay", "Subtitle settings"]) {
+      await page.getByRole("button", { name: settings }).click();
+      await expect(page.getByRole("group", { name: settings })).toBeVisible();
+      await expectFits(page);
+      await page.keyboard.press("Escape");
+    }
   }
 });
 
@@ -299,7 +305,11 @@ async function tabTo(page: Page, name: string): Promise<void> {
 /** Checks that nothing sticks out sideways, also when the page hides it. */
 async function expectFits(page: Page): Promise<void> {
   const outside = await page.evaluate(() =>
-    [...document.querySelectorAll("main *:not(.glow, .hidden-label, .tip, .wide *, option, svg *)")]
+    [
+      ...document.querySelectorAll(
+        "main *:not(.glow, .hidden-label, .tip, [popover]:not(:popover-open) *, .wide *, option, svg *)",
+      ),
+    ]
       .filter((element) => {
         const { left, right, width } = element.getBoundingClientRect();
         return width > 0 && (left < -0.5 || right > innerWidth + 0.5);

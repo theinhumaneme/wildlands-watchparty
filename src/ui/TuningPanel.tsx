@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { TUNING } from "../../shared/constants";
+import { Icon } from "./Icon";
 import { tuned, type OwnTuning, type Tuning } from "../../shared/tracks";
 
 const FIELDS = {
@@ -25,8 +26,12 @@ export function TuningPanel({ title, names, isHost, host, own, tune }: TuningPan
   const isOwn = names.some((name) => own[name] !== undefined);
   return (
     <div className="tuning">
-      <button popoverTarget={id}>{title}</button>
+      <button className="icon-button" popoverTarget={id}>
+        <Icon name="settings" />
+        <span className="tip">{title}</span>
+      </button>
       <div id={id} popover="auto" className="panel" role="group" aria-label={title}>
+        <h2>{title}</h2>
         {names.map((name) => (
           <Stepper
             key={name}

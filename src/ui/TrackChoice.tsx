@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 import { chosen, type AudioTrack, type Choice, type SubtitleTrack } from "../../shared/tracks";
 import type { Session, Status } from "../net/status";
 import { TuningPanel } from "./TuningPanel";
@@ -31,9 +31,10 @@ export function TrackChoice({ status, session, isHost }: TrackChoiceProps) {
           value={isHost ? hostAudio : audioChoice}
           hostValue={isHost ? undefined : hostAudio}
           onChange={session.chooseAudio}
-        />
+        >
+          <TuningPanel title="Audio delay" names={["audioDelay"]} {...tuning} />
+        </TrackSelect>
       )}
-      {audio.length > 0 && <TuningPanel title="Audio delay" names={["audioDelay"]} {...tuning} />}
       <TrackSelect
         label="Subtitles"
         tracks={subtitles}
@@ -41,14 +42,15 @@ export function TrackChoice({ status, session, isHost }: TrackChoiceProps) {
         hostValue={isHost ? undefined : hostSubtitles}
         canBeOff
         onChange={session.chooseSubtitles}
-      />
-      {subtitles.some(({ isSupported }) => isSupported) && (
-        <TuningPanel
-          title="Subtitle settings"
-          names={["subtitleDelay", "subtitleSize", "subtitlePosition"]}
-          {...tuning}
-        />
-      )}
+      >
+        {subtitles.some(({ isSupported }) => isSupported) && (
+          <TuningPanel
+            title="Subtitle settings"
+            names={["subtitleDelay", "subtitleSize", "subtitlePosition"]}
+            {...tuning}
+          />
+        )}
+      </TrackSelect>
       {scanned < 1 && subtitles.some(({ isSupported }) => isSupported) && (
         <span>Finding subtitles: {Math.floor(scanned * 100)}%</span>
       )}
@@ -66,13 +68,14 @@ interface TrackSelectProps {
   hostValue?: number | null;
   canBeOff?: boolean;
   onChange: (choice: Choice) => void;
+  children: ReactNode;
 }
 
-function TrackSelect({ label, tracks, value, hostValue, canBeOff = false, onChange }: TrackSelectProps) {
+function TrackSelect({ label, tracks, value, hostValue, canBeOff = false, onChange, children }: TrackSelectProps) {
   const hostLabel = tracks.find(({ id }) => id === hostValue)?.label ?? "Off";
   const id = useId();
   return (
-    <span>
+    <div className="track">
       <label htmlFor={id}>{label}</label>{" "}
       <select
         id={id}
@@ -90,6 +93,7 @@ function TrackSelect({ label, tracks, value, hostValue, canBeOff = false, onChan
           </option>
         ))}
       </select>
-    </span>
+      {children}
+    </div>
   );
 }

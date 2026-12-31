@@ -9,7 +9,8 @@ and networks, and through a relay.
 - The host picks an MP4 or MKV file, and up to four guests join through a link. The host lets each one in.
 - Everyone sees the original video, never converted, within about 0.2 seconds of each other.
 - Anyone can play, pause and move through the film, and it waits for anyone it's loading for.
-- Audio and subtitles follow the host until someone chooses their own.
+- Audio and subtitles follow the host until someone chooses their own. So do the sound's delay, and the delay, size and
+  height of subtitles.
 - There's chat, and stats that show why a film stalls.
 - Everything between people is end-to-end encrypted. The server can't read names, chat, the film's title or the film.
 
