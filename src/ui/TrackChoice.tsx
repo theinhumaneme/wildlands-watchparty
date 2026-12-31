@@ -1,27 +1,26 @@
 import { useId } from "react";
-import { SHIFT_MAX, SHIFT_STEP } from "../../shared/constants";
 import { chosen, type AudioTrack, type Choice, type SubtitleTrack } from "../../shared/tracks";
 import type { Session, Status } from "../net/status";
+import { TuningPanel } from "./TuningPanel";
 
 interface TrackChoiceProps {
   status: Status;
   session: Session;
   isHost: boolean;
-  shift: number;
-  onShift: (shift: number) => void;
 }
 
-export function TrackChoice({ status, session, isHost, shift, onShift }: TrackChoiceProps) {
+export function TrackChoice({ status, session, isHost }: TrackChoiceProps) {
   const { tracks, audioPlaying, audioChoice = "host", subtitleChoice = "host", scanned = 0 } = status;
   if (!tracks) {
     return null;
   }
-  const { audio, subtitles, hostAudio, hostSubtitles } = tracks;
+  const { audio, subtitles, hostAudio, hostSubtitles, hostTuning } = tracks;
   const wantedAudio = chosen(audioChoice, hostAudio);
-  const subtitle = chosen(subtitleChoice, hostSubtitles);
   const playing = audio.find(({ id }) => id === audioPlaying);
   const isFallback = playing !== undefined && wantedAudio !== null && audioPlaying !== wantedAudio;
   const hasUnsupported = subtitles.some(({ isSupported }) => !isSupported);
+
+  const tuning = { isHost, host: hostTuning, own: status.ownTuning ?? {}, tune: session.tune };
 
   return (
     <div className="tracks">
@@ -34,6 +33,7 @@ export function TrackChoice({ status, session, isHost, shift, onShift }: TrackCh
           onChange={session.chooseAudio}
         />
       )}
+      {audio.length > 0 && <TuningPanel title="Audio delay" names={["audioDelay"]} {...tuning} />}
       <TrackSelect
         label="Subtitles"
         tracks={subtitles}
@@ -42,7 +42,13 @@ export function TrackChoice({ status, session, isHost, shift, onShift }: TrackCh
         canBeOff
         onChange={session.chooseSubtitles}
       />
-      {subtitle !== null && <Shift shift={shift} onShift={onShift} />}
+      {subtitles.some(({ isSupported }) => isSupported) && (
+        <TuningPanel
+          title="Subtitle settings"
+          names={["subtitleDelay", "subtitleSize", "subtitlePosition"]}
+          {...tuning}
+        />
+      )}
       {scanned < 1 && subtitles.some(({ isSupported }) => isSupported) && (
         <span>Finding subtitles: {Math.floor(scanned * 100)}%</span>
       )}
@@ -84,34 +90,6 @@ function TrackSelect({ label, tracks, value, hostValue, canBeOff = false, onChan
           </option>
         ))}
       </select>
-    </span>
-  );
-}
-
-function Shift({ shift, onShift }: { shift: number; onShift: (shift: number) => void }) {
-  const move = (step: number) =>
-    onShift(Math.max(-SHIFT_MAX, Math.min(SHIFT_MAX, Math.round((shift + step) * 10) / 10)));
-  return (
-    <span role="group" aria-label="Subtitle timing">
-      <span className="quiet">Timing</span>
-      <button aria-label="Subtitles earlier" onClick={() => move(-SHIFT_STEP)}>
-        −
-      </button>{" "}
-      <label>
-        <span className="hidden-label">Subtitle delay in seconds</span>
-        <input
-          type="number"
-          min={-SHIFT_MAX}
-          max={SHIFT_MAX}
-          step={SHIFT_STEP}
-          value={shift}
-          onChange={({ target }) => move((target.valueAsNumber || 0) - shift)}
-        />{" "}
-        s
-      </label>{" "}
-      <button aria-label="Subtitles later" onClick={() => move(SHIFT_STEP)}>
-        +
-      </button>
     </span>
   );
 }

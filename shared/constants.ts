@@ -46,8 +46,19 @@ export const CHAT_BURST_TIME = 5000;
 export const SUBTITLE_LINE_MAX = 2000;
 export const CUES_BATCH_BYTES = 47 * 1024;
 /** Furthest that subtitles can be shifted, and by how much at a time, in seconds. */
-export const SHIFT_MAX = 60;
-export const SHIFT_STEP = 0.1;
+/** Settings for sound and subtitles: `start` is the usual value, and `step` is what a button changes. */
+export const TUNING = {
+  /** Seconds to play the sound later than the film says, or earlier if negative. */
+  audioDelay: { start: 0, min: -10, max: 10, step: 0.05 },
+  /** The same for subtitles. */
+  subtitleDelay: { start: 0, min: -60, max: 60, step: 0.1 },
+  /** Percent of the usual size. */
+  subtitleSize: { start: 100, min: 50, max: 300, step: 10 },
+  /** Percent of the way up the picture. */
+  subtitlePosition: { start: 5, min: 0, max: 100, step: 5 },
+} as const;
+/** How long the sound waits for another change of its delay, in milliseconds. Each one loads the film again. */
+export const DELAY_MERGE = 400;
 /** How often stats are sent, in milliseconds, and the time that speeds are measured over. */
 export const STATS_INTERVAL = 2000;
 export const SPEED_WINDOW = 5000;

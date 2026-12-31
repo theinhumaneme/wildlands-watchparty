@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { openRoomWith, person, press } from "./people";
-import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openPage, seekTo } from "./room";
+import { askToJoin, currentTime, expectInRoom, expectPlaying, letIn, openPage, seekTo, measureSync } from "./room";
 
 const TWO = "h264-two-audio-subs.mkv";
 const audio = (page: Page) => page.getByLabel("Audio", { exact: true });
@@ -98,21 +98,137 @@ test("subtitles follow the host, can be chosen separately, and turned off", asyn
   await expect(shown(host)).toBeEmpty();
 });
 
-test("each person can shift their own subtitles", async ({ browser }) => {
-  const { host, guests } = await openRoomWith(browser, ["Ana"], TWO);
-  const [ana] = guests as [Page];
+const openSettings = (page: Page, title: string) => page.getByRole("button", { name: title }).click();
+const setTo = async (page: Page, label: string, value: number) => {
+  const field = page.getByRole("spinbutton", { name: label });
+  await field.fill(String(value));
+  await field.press("Enter");
+};
+const look = (page: Page) =>
+  shown(page).evaluate((element: HTMLElement) => {
+    const film = document.querySelector("video")!.getBoundingClientRect();
+    const { bottom } = element.getBoundingClientRect();
+    return {
+      size: parseFloat(getComputedStyle(element).fontSize),
+      up: Math.round(((film.bottom - bottom) / film.height) * 100),
+    };
+  });
+
+test("subtitle delay, size and position follow the host until someone sets their own", async ({ browser }) => {
+  const { host, guests, link } = await openRoomWith(browser, ["Ana", "Bo"], TWO);
+  const [ana, bo] = guests as [Page, Page];
+  const everyone = [host, ana, bo];
   await subtitles(host).selectOption({ label: "English (SRT)" });
-  await seekTo(host, 42); // The moment it ends
+  await seekTo(host, 42); // The moment "Line at 40 s" ends
   await expect.poll(() => currentTime(ana)).toBeCloseTo(42, 1);
   await expect(shown(ana)).toBeEmpty();
-  await press(ana, "Subtitles later");
-  await expect(shown(ana)).toHaveText("Line at 40 s");
-  await expect(shown(host)).toBeEmpty();
-  await ana.getByLabel("Subtitle delay in seconds").fill("-3");
-  await expect(shown(ana)).toHaveText("Line at 45 s");
-  await ana.getByLabel("Subtitle delay in seconds").fill("500");
-  await expect(ana.getByLabel("Subtitle delay in seconds")).toHaveValue("60");
+  for (const page of everyone) {
+    await openSettings(page, "Subtitle settings");
+  }
+  await expect(ana.getByRole("group", { name: "Subtitle settings" })).toBeVisible();
+
+  await press(host, "Subtitles later");
+  for (const page of everyone) {
+    await expect(shown(page)).toHaveText("Line at 40 s");
+  }
+  const usual = (await look(ana)).size;
+  await setTo(host, "Size (%)", 150);
+  await setTo(host, "Vertical position (%)", 60);
+  for (const page of everyone) {
+    await expect.poll(async () => (await look(page)).size / usual).toBeCloseTo(1.5, 1);
+    await expect.poll(async () => (await look(page)).up).toBeGreaterThan(50);
+  }
+
+  await setTo(ana, "Size (%)", 80); // Only this one is Ana's own now
+  await setTo(host, "Size (%)", 200);
+  await setTo(host, "Vertical position (%)", 100);
+  await expect.poll(async () => (await look(bo)).size / usual).toBeCloseTo(2, 1);
+  await expect.poll(async () => (await look(ana)).up).toBeGreaterThan(85);
+  expect((await look(ana)).size / usual).toBeCloseTo(0.8, 1);
+  expect((await look(bo)).up).toBeLessThanOrEqual(100); // Not above the film
+
+  await setTo(bo, "Delay (s)", -3);
+  await expect(shown(bo)).toHaveText("Line at 45 s");
+  await expect(shown(host)).toHaveText("Line at 40 s");
+  await setTo(bo, "Delay (s)", 500);
+  await expect(bo.getByRole("spinbutton", { name: "Delay (s)" })).toHaveValue("60");
+  await press(bo, "Use host's settings");
+  await expect(shown(bo)).toHaveText("Line at 40 s");
+
+  const late = await openPage(browser, "late");
+  await askToJoin(late, link, "Lee");
+  await letIn(host, "Lee");
+  await expectInRoom(late);
+  await expect(shown(late)).toHaveText("Line at 40 s");
+  await expect.poll(async () => (await look(late)).size / usual).toBeCloseTo(2, 1);
 });
+
+/** How far the beeps are behind the flashes, in milliseconds. They're at the same time in the film. */
+async function soundDelay(page: Page): Promise<number> {
+  const offsets = (await measureSync(page, 5)).flatMap(({ beepOffset }) => beepOffset ?? []);
+  offsets.sort((a, b) => a - b);
+  return offsets[Math.floor(offsets.length / 2)] ?? NaN;
+}
+
+for (const file of ["h264-aac.mkv", "h264-ac3.mkv"]) {
+  test(`sound delay in ${file} follows the host until someone sets their own`, async ({ browser }) => {
+    const { host, guests } = await openRoomWith(browser, ["Ana", "Bo"], file);
+    const [ana, bo] = guests as [Page, Page];
+    const everyone = [host, ana, bo];
+    for (const page of everyone) {
+      await openSettings(page, "Audio delay");
+    }
+    await setTo(host, "Delay (s)", 0.3);
+    await setTo(ana, "Delay (s)", -0.2);
+    await host.waitForTimeout(1500);
+    await press(host, "Play"); // From the very beginning, where a late sound leaves a gap
+    await Promise.all(everyone.map((page) => expectPlaying(page)));
+    const [atHost, atAna, atBo] = await Promise.all(everyone.map(soundDelay));
+    console.log(`${file}: sound at the host ${atHost} ms, Ana ${atAna} ms, Bo ${atBo} ms`);
+    expect(Math.abs(atHost! - 300)).toBeLessThan(100);
+    expect(Math.abs(atAna! + 200)).toBeLessThan(100);
+    expect(Math.abs(atBo! - 300)).toBeLessThan(100);
+
+    await press(ana, "Use host's settings");
+    await seekTo(host, 60);
+    await Promise.all(everyone.map((page) => expectPlaying(page)));
+    const after = await Promise.all(everyone.map(soundDelay));
+    console.log(`${file}: after a seek ${after.join(", ")} ms`);
+    for (const delay of after) {
+      expect(Math.abs(delay - 300)).toBeLessThan(100);
+    }
+  });
+}
+
+// AAC is copied and AC-3 converted, and both need silence before the first sound
+for (const file of ["h264-aac.mkv", "h264-ac3.mkv"]) {
+  test(`a long sound delay in ${file} is right from the very start`, async ({ browser }) => {
+    const { host } = await openRoomWith(browser, ["Ana"], file);
+    await openSettings(host, "Audio delay");
+    await setTo(host, "Delay (s)", 5.3);
+    await host.waitForTimeout(1500);
+    await host.locator("video").evaluate(async (video: HTMLVideoElement) => {
+      const context = new AudioContext();
+      await context.resume();
+      const analyser = new AnalyserNode(context, { fftSize: 256 });
+      context.createMediaElementSource(video).connect(analyser).connect(context.destination);
+      const samples = new Float32Array(analyser.fftSize);
+      const store = window as unknown as { heardAt?: number };
+      const timer = setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        if (samples.some((sample) => Math.abs(sample) > 0.05)) {
+          store.heardAt = video.currentTime;
+          clearInterval(timer);
+        }
+      }, 3);
+    });
+    await press(host, "Play");
+    await expect.poll(() => currentTime(host), { timeout: 15_000 }).toBeGreaterThan(7);
+    const heardAt = await host.evaluate(() => (window as unknown as { heardAt?: number }).heardAt);
+    console.log(`${file}: first sound at ${heardAt?.toFixed(2)} s`); // The film's first beep is at 0 s
+    expect(Math.abs(heardAt! - 5.3)).toBeLessThan(0.15);
+  });
+}
 
 test("the host can add a subtitle file, shown as plain text to everyone, including late joiners", async ({
   browser,

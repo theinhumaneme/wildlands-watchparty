@@ -10,7 +10,7 @@ import {
 } from "../../shared/control";
 import { isFromHost, type FromGuest } from "../../shared/entry";
 import { HOST_ID } from "../../shared/signaling";
-import { chosen, type Choice, type Tracks } from "../../shared/tracks";
+import { chosen, type Choice, type Tracks, tuned, type OwnTuning } from "../../shared/tracks";
 import { parseJson } from "../../shared/validate";
 import { deriveSignalingKey, type LinkSecrets } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
@@ -69,6 +69,7 @@ export async function joinRoom(
   let tracks: Tracks | undefined;
   let audioChoice: Choice = "host";
   let subtitleChoice: Choice = "host";
+  let ownTuning: OwnTuning = {};
   let lines = new SubtitleLines();
   let messages: readonly ChatMessage[] = [];
   let speed = new Speed();
@@ -98,7 +99,13 @@ export async function joinRoom(
     }
   };
   const wantedAudio = () => (tracks ? chosen(audioChoice, tracks.hostAudio) : null);
+  const playWantedDelay = () => {
+    if (tracks) {
+      showing?.player.setAudioDelay(tuned(ownTuning, tracks.hostTuning).audioDelay);
+    }
+  };
   const playWantedAudio = () => {
+    playWantedDelay();
     const player = showing?.isStarted ? showing.player : undefined;
     const showAudio = () => {
       if (player && player === showing?.player) {
@@ -112,8 +119,9 @@ export async function joinRoom(
   const forgetTracks = () => {
     tracks = undefined;
     audioChoice = subtitleChoice = "host";
+    ownTuning = { ...ownTuning, audioDelay: undefined, subtitleDelay: undefined };
     lines = new SubtitleLines();
-    onStatus({ tracks, audioChoice, subtitleChoice, audioPlaying: undefined, scanned: 0 });
+    onStatus({ tracks, audioChoice, subtitleChoice, ownTuning, audioPlaying: undefined, scanned: 0 });
   };
 
   const sendStats = async () => {
@@ -225,6 +233,7 @@ export async function joinRoom(
       if (showing !== next) {
         return; // The film was changed again in the meantime
       }
+      playWantedDelay();
       // Start loading from where the room is, instead of from the beginning
       const now = performance.now();
       await player.start(state && clock.isSet ? positionAt(state, clock.hostNow(now), player.duration) : 0);
@@ -362,6 +371,11 @@ export async function joinRoom(
     chooseSubtitles: (choice) => {
       subtitleChoice = choice;
       onStatus({ subtitleChoice });
+    },
+    tune: (change) => {
+      ownTuning = { ...ownTuning, ...change };
+      onStatus({ ownTuning });
+      playWantedDelay();
     },
     lines: () => lines,
     say: (text) => send({ t: "chat", text }),

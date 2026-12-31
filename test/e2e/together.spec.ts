@@ -228,7 +228,7 @@ test("the host can change films, and one that can't be played leaves the current
   await host
     .getByLabel("Change film")
     .setInputFiles({ name: "notes.mkv", mimeType: "video/x-matroska", buffer: Buffer.from("not a film") });
-  await expect(host.getByRole("status")).toHaveClass("error");
+  await expect(host.getByRole("status")).toHaveClass(/error/);
   await Promise.all([expectPlaying(host), expectPlaying(ana)]);
 
   await host.getByLabel("Change film").setInputFiles(fixture("h264-ac3.mkv"));

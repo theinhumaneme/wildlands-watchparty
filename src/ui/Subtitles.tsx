@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { USUAL_TUNING, type Tuning } from "../../shared/tracks";
 import type { SubtitleLines } from "../room/lines";
 
 interface SubtitlesProps {
@@ -6,12 +7,12 @@ interface SubtitlesProps {
   lines: () => SubtitleLines;
   /** Null shows nothing. */
   track: number | null;
-  /** Seconds to show them later than the film says, or earlier if negative. */
-  shift: number;
+  tuning: Tuning;
 }
 
 /** Draws subtitles over the film, always as plain text. */
-export function Subtitles({ video, lines, track, shift }: SubtitlesProps) {
+export function Subtitles({ video, lines, track, tuning }: SubtitlesProps) {
+  const { subtitleDelay: delay, subtitleSize: size, subtitlePosition: position } = tuning;
   const [shown, setShown] = useState<string[]>([]);
 
   useEffect(() => {
@@ -20,18 +21,18 @@ export function Subtitles({ video, lines, track, shift }: SubtitlesProps) {
       return;
     }
     const update = () => {
-      const now = lines().at(track, video.currentTime - shift);
+      const now = lines().at(track, video.currentTime - delay);
       setShown((before) => (before.join("\0") === now.join("\0") ? before : now));
     };
     update();
     const timer = setInterval(update, 100);
     return () => clearInterval(timer);
-  }, [video, lines, track, shift]);
+  }, [video, lines, track, delay]);
 
-  useNativeSubtitles({ video, lines, track, shift });
+  useNativeSubtitles({ video, lines, track, tuning });
 
   return (
-    <div className="subtitles">
+    <div className="subtitles" style={{ "--size": size / 100, "--position": `${position}%` } as CSSProperties}>
       {shown.map((text, index) => (
         <p key={index} dir="auto">
           {text}
@@ -42,7 +43,8 @@ export function Subtitles({ video, lines, track, shift }: SubtitlesProps) {
 }
 
 /** iPhones play fullscreen video in Apple's own player, which shows only the video's own text tracks. */
-function useNativeSubtitles({ video, lines, track, shift }: SubtitlesProps): void {
+function useNativeSubtitles({ video, lines, track, tuning }: SubtitlesProps): void {
+  const { subtitleDelay: delay, subtitlePosition: position } = tuning;
   const native = useRef<TextTrack>(undefined);
 
   useEffect(() => {
@@ -62,9 +64,15 @@ function useNativeSubtitles({ video, lines, track, shift }: SubtitlesProps): voi
       const fill = () => {
         const all = lines().of(track);
         for (const { start, end, text } of all.slice(count)) {
-          if (end + shift > 0) {
+          if (end + delay > 0) {
             const escaped = text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-            native.current!.addCue(new VTTCue(Math.max(0, start + shift), end + shift, escaped));
+            const cue = new VTTCue(Math.max(0, start + delay), end + delay, escaped);
+            if (position !== USUAL_TUNING.subtitlePosition) {
+              cue.snapToLines = false;
+              cue.line = 100 - position;
+              cue.lineAlign = position > 50 ? "start" : "end";
+            }
+            native.current!.addCue(cue);
           }
         }
         count = all.length;
@@ -86,5 +94,5 @@ function useNativeSubtitles({ video, lines, track, shift }: SubtitlesProps): voi
       video.removeEventListener("webkitbeginfullscreen", show);
       video.removeEventListener("webkitendfullscreen", hide);
     };
-  }, [video, lines, track, shift]);
+  }, [video, lines, track, delay, position]);
 }

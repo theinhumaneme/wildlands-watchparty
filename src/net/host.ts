@@ -4,7 +4,7 @@ import { FILM_LOW_WATER, SAVE_INTERVAL, STATS_INTERVAL } from "../../shared/cons
 import { isToHost, type Film, type Notice, type Person, type Stats, type ToGuest } from "../../shared/control";
 import { isFromGuest, type FromHost } from "../../shared/entry";
 import { HOST_ID } from "../../shared/signaling";
-import { inBatches, type SubtitleLine, type Tracks } from "../../shared/tracks";
+import { inBatches, NO_DELAYS, tuned, USUAL_TUNING, type SubtitleLine, type Tracks } from "../../shared/tracks";
 import { parseJson } from "../../shared/validate";
 import { createSigningKeys, deriveSignalingKey, formatFragment, hashPublicKey } from "../crypto/keys";
 import { Sealer } from "../crypto/sealing";
@@ -103,7 +103,7 @@ export async function hostRoom(
     }
   };
 
-  let tracks: Tracks = { audio: [], subtitles: [], hostAudio: null, hostSubtitles: null };
+  let tracks: Tracks = { audio: [], subtitles: [], hostAudio: null, hostSubtitles: null, hostTuning: USUAL_TUNING };
   let lines = new SubtitleLines();
   let scanned = 0;
   let stopScan = () => {};
@@ -131,7 +131,8 @@ export async function hostRoom(
     if (filmId !== film.filmId || isOver) {
       return;
     }
-    setTracks({ audio, subtitles: [], hostAudio: player.audioTrack, hostSubtitles: null });
+    const hostTuning = { ...tracks.hostTuning, ...NO_DELAYS };
+    setTracks({ audio, subtitles: [], hostAudio: player.audioTrack, hostSubtitles: null, hostTuning });
     stopScan = scanSubtitles(
       file,
       room.position,
@@ -441,6 +442,10 @@ export async function hostRoom(
       }
     },
     chooseSubtitles: (choice) => choice !== "host" && setTracks({ hostSubtitles: choice }),
+    tune: (change) => {
+      setTracks({ hostTuning: tuned(change, tracks.hostTuning) });
+      player.setAudioDelay(tracks.hostTuning.audioDelay);
+    },
     lines: () => lines,
     say: (text) => say(HOST_ID, name, text),
     end: async () => {

@@ -20,7 +20,10 @@ for (const file of ["h264-ac3.mkv", "hevc10-aac.mkv"]) {
         store.appended = [];
         const append = SourceBuffer.prototype.appendBuffer;
         SourceBuffer.prototype.appendBuffer = function (data) {
-          store.appended.push(new Uint8Array(data as Uint8Array<ArrayBuffer>));
+          // The short test clip that comes before the film isn't part of it
+          if (!document.querySelector(".codec-test")) {
+            store.appended.push(new Uint8Array(data as Uint8Array<ArrayBuffer>));
+          }
           append.call(this, data);
         };
       }),

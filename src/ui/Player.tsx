@@ -12,7 +12,7 @@ import {
 } from "react";
 import { SKIP_MERGE, SKIP_STEP } from "../../shared/constants";
 import type { Notice } from "../../shared/control";
-import { chosen } from "../../shared/tracks";
+import { chosen, tuned, USUAL_TUNING } from "../../shared/tracks";
 import type { Session, Status } from "../net/status";
 import { Glow } from "./Glow";
 import { Icon } from "./Icon";
@@ -30,7 +30,6 @@ interface PlayerProps {
 
 /** The film and its controls. It's hidden until there's a film, but the video element is there from the start. */
 export function Player({ video, status, session, isHost = false, children }: PlayerProps) {
-  const [shift, setShift] = useState(0);
   const frame = useRef<HTMLDivElement>(null);
   const {
     film,
@@ -56,7 +55,7 @@ export function Player({ video, status, session, isHost = false, children }: Pla
                 video={video.current!}
                 lines={session.lines}
                 track={chosen(subtitleChoice, status.tracks?.hostSubtitles ?? null)}
-                shift={shift}
+                tuning={tuned(status.ownTuning ?? {}, status.tracks?.hostTuning ?? USUAL_TUNING)}
               />
             )}
           </div>
@@ -75,7 +74,7 @@ export function Player({ video, status, session, isHost = false, children }: Pla
             />
           )}
         </div>
-        {isReady && <TrackChoice status={status} session={session} isHost={isHost} shift={shift} onShift={setShift} />}
+        {isReady && <TrackChoice status={status} session={session} isHost={isHost} />}
       </div>
       <div className="about">
         <p className="title">{film?.name}</p>

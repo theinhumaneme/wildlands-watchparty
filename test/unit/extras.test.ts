@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chosen, inBatches, isTracks } from "../../shared/tracks";
+import { chosen, inBatches, isTracks, tuned, USUAL_TUNING } from "../../shared/tracks";
 import { CHAT_BURST, CHAT_BURST_TIME, CHAT_KEPT, CHAT_MAX } from "../../shared/constants";
 import { friendsFor } from "../../src/media/check";
 import { videoKind } from "../../src/media/codec";
@@ -43,10 +43,23 @@ describe("tracks", () => {
     expect([chosen("host", 2), chosen(1, 2), chosen(null, 2)]).toEqual([2, 1, null]);
   });
 
+  it("uses someone's own settings one by one, also when they're zero", () => {
+    const host = { audioDelay: 1, subtitleDelay: 2, subtitleSize: 150, subtitlePosition: 50 };
+    expect(tuned({ audioDelay: 0, subtitleSize: undefined }, host)).toEqual({ ...host, audioDelay: 0 });
+  });
+
   it("refuses badly shaped lists", () => {
-    const good = { audio: [{ id: 0, label: "A" }], subtitles: [], hostAudio: 0, hostSubtitles: null };
+    const good = {
+      audio: [{ id: 0, label: "A" }],
+      subtitles: [],
+      hostAudio: 0,
+      hostSubtitles: null,
+      hostTuning: USUAL_TUNING,
+    };
     expect(isTracks(good)).toBe(true);
     expect(isTracks({ ...good, hostAudio: "0" })).toBe(false);
+    expect(isTracks({ ...good, hostTuning: { ...USUAL_TUNING, subtitleSize: 9999 } })).toBe(false);
+    expect(isTracks({ ...good, hostTuning: { ...USUAL_TUNING, audioDelay: "1" } })).toBe(false);
     expect(isTracks({ ...good, audio: [{ id: 0, label: {} }] })).toBe(false);
   });
 

@@ -1,5 +1,5 @@
 import type { Action, ChatMessage, Film, Notice, Person, Stats } from "../../shared/control";
-import type { Choice, Tracks } from "../../shared/tracks";
+import type { Choice, OwnTuning, Tracks } from "../../shared/tracks";
 import type { EntryState } from "../room/entry";
 import type { SubtitleLines } from "../room/lines";
 
@@ -22,6 +22,7 @@ export interface Status {
   /** Guests only: their own settings. */
   audioChoice?: Choice;
   subtitleChoice?: Choice;
+  ownTuning?: OwnTuning;
   /** How much of the film has been searched for subtitles, from 0 to 1. */
   scanned?: number;
   chat?: readonly ChatMessage[];
@@ -52,6 +53,8 @@ export interface Session {
   /** For the host, this changes what everyone gets who hasn't chosen for themselves. */
   chooseAudio: (choice: Choice) => void;
   chooseSubtitles: (choice: Choice) => void;
+  /** Changes these settings and leaves the others. For guests, `undefined` goes back to the host's. */
+  tune: (change: OwnTuning) => void;
   lines: () => SubtitleLines;
   say: (text: string) => void;
   close: () => void;

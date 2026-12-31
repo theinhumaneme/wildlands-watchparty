@@ -7,6 +7,7 @@
  * where there is no MediaSource.
  */
 import {
+  AudioSample,
   ALL_FORMATS,
   AppendOnlyStreamTarget,
   AudioSampleSink,
@@ -25,10 +26,11 @@ import {
   type InputVideoTrack,
   type Source,
 } from "mediabunny";
-import { BUFFER_AHEAD_BYTES, BUFFER_AHEAD_SECONDS, BUFFER_BEHIND } from "../../shared/constants";
+import { DELAY_MERGE, BUFFER_AHEAD_BYTES, BUFFER_AHEAD_SECONDS, BUFFER_BEHIND } from "../../shared/constants";
 import type { AudioTrack } from "../../shared/tracks";
 import { cannotPlay, videoKind, type VideoKind } from "./codec";
 import { loadAudioDecoder } from "./decoders";
+import { silentAac } from "./silence";
 import { trackLabel } from "./labels";
 
 /** Browsers start playing when the playhead is this close to loaded film, in seconds. */
@@ -94,6 +96,10 @@ export class FilmPlayer {
   /** What the source buffer is set up for. */
   private bufferMime = "";
   private wantedAudio: number | null = null;
+  /** Seconds to play the sound later than the film says, or earlier if negative. */
+  private audioDelay = 0;
+  private isSoundChanged = false;
+  private delayTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Goes up on every restart. Work that belongs to an older run stops as soon as it notices. */
   private run = 0;
@@ -161,7 +167,23 @@ export class FilmPlayer {
     if (id === this.wantedAudio && plan?.id !== this.audio?.id && this.run >= 0) {
       this.audio = plan;
       this.mime = this.mimeWith(plan);
+      this.isSoundChanged = true;
       this.restart(this.video.currentTime);
+    }
+  }
+
+  /** The sound is packed again with other times, never converted for this. */
+  setAudioDelay(seconds: number): void {
+    if (seconds === this.audioDelay) {
+      return;
+    }
+    this.audioDelay = seconds;
+    clearTimeout(this.delayTimer);
+    if (this.objectUrl && this.audio) {
+      this.delayTimer = setTimeout(() => {
+        this.isSoundChanged = true;
+        this.restart(this.video.currentTime);
+      }, DELAY_MERGE);
     }
   }
 
@@ -207,6 +229,7 @@ export class FilmPlayer {
 
   stop(): void {
     this.run = -1;
+    clearTimeout(this.delayTimer);
     this.video.removeEventListener("seeking", this.onSeeking);
     this.video.removeEventListener("waiting", this.onWaiting);
     this.input.dispose();
@@ -248,6 +271,15 @@ export class FilmPlayer {
     throw new Error("This browser can't play any of this film's audio tracks.");
   }
 
+  /**
+   * Sound that's late at the start of the film needs silence before it. When we can't make that in the track's own
+   * codec, it's converted, until playback next starts again from further on.
+   */
+  private async withRoomForSilence(audio: AudioPlan, time: number): Promise<AudioPlan> {
+    const isNeeded = !audio.convertTo && time < this.audioDelay && !(await silentFrame(audio.track));
+    return (isNeeded && (await planConversion(audio.track, audio.id))) || audio;
+  }
+
   /** Throws away what's loaded and starts again from the last key frame at or before `time`. */
   private restart(time: number): void {
     const run = ++this.run;
@@ -277,7 +309,13 @@ export class FilmPlayer {
       }
       buffer.remove(0, Infinity);
     });
-    const { mime } = this;
+    if (this.isSoundChanged && current()) {
+      this.isSoundChanged = false;
+      const { currentTime } = this.video;
+      this.video.currentTime = currentTime; // Makes the browser forget the sound it has already prepared
+    }
+    const audio = this.audio && (await this.withRoomForSilence(this.audio, time));
+    const mime = this.mimeWith(audio);
     if (mime !== this.bufferMime) {
       await this.useBuffer((buffer) => buffer.changeType(mime));
       this.bufferMime = mime;
@@ -311,8 +349,8 @@ export class FilmPlayer {
     const videoSource = new EncodedVideoPacketSource(this.videoTrack.codec!);
     output.addVideoTrack(videoSource, { rotation: this.videoTrack.rotation });
     const feeds = [videoFeed(this.videoTrack, videoSource, packets, keyPacket)];
-    if (this.audio) {
-      const { source, feed } = audioFeed(this.audio, keyPacket.timestamp);
+    if (audio) {
+      const { source, feed } = audioFeed(audio, keyPacket.timestamp, this.audioDelay);
       output.addAudioTrack(source);
       feeds.push(feed);
     }
@@ -469,6 +507,11 @@ async function planTrack(track: InputAudioTrack, id: number): Promise<AudioPlan 
   if (mime && fitsMp4 && Implementation?.isTypeSupported(`audio/mp4; codecs="${mime}"`)) {
     return { id, track, mime, convertTo: null };
   }
+  return planConversion(track, id);
+}
+
+async function planConversion(track: InputAudioTrack, id: number): Promise<AudioPlan | null> {
+  const Implementation = mediaSourceType();
   await loadAudioDecoder(track.codec);
   if (!(await track.canDecode())) {
     return null;
@@ -508,6 +551,7 @@ async function* videoFeed(
 function audioFeed(
   { track, convertTo }: AudioPlan,
   from: number,
+  delay: number,
 ): { source: AudioSource; feed: AsyncGenerator<TrackFeed, void> } {
   if (convertTo) {
     const source = new AudioSampleSource({
@@ -515,26 +559,49 @@ function audioFeed(
       quality: QUALITY_HIGH,
       transform: CONVERTED_AUDIO,
     });
-    return { source, feed: convertedAudioFeed(track, source, from) };
+    return { source, feed: convertedAudioFeed(track, source, from, delay) };
   }
   const source = new EncodedAudioPacketSource(track.codec!);
-  return { source, feed: copiedAudioFeed(track, source, from) };
+  return { source, feed: copiedAudioFeed(track, source, from, delay) };
 }
+
+/** A frame of silence to use among the track's own, or null if we can't make one for its codec. */
+async function silentFrame(track: InputAudioTrack): Promise<Uint8Array | null> {
+  const description = track.codec === "aac" ? (await track.getDecoderConfig())?.description : undefined;
+  return description ? silentAac(toBytes(description)) : null;
+}
+const toBytes = (data: AllowSharedBufferSource) =>
+  ArrayBuffer.isView(data) ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : new Uint8Array(data);
 
 async function* copiedAudioFeed(
   track: InputAudioTrack,
   source: EncodedAudioPacketSource,
   from: number,
+  delay: number,
 ): AsyncGenerator<TrackFeed, void> {
   const meta = { decoderConfig: (await track.getDecoderConfig()) ?? undefined };
+  const silent = await silentFrame(track);
   const packets = new EncodedPacketSink(track);
-  const first = (await packets.getKeyPacket(from)) ?? (await packets.getFirstKeyPacket());
+  const first = (await packets.getKeyPacket(from - delay)) ?? (await packets.getFirstKeyPacket());
   if (first) {
+    let isFirst = true;
     for await (const packet of packets.packets(first)) {
+      const timestamp = packet.timestamp + delay;
       // Audio before zero is encoder padding and must not be heard
-      if (packet.timestamp >= 0) {
-        yield { timestamp: packet.timestamp, bytes: packet.byteLength, add: () => source.add(packet, meta) };
+      if (packet.timestamp < 0 || timestamp < 0) {
+        continue;
       }
+      if (isFirst && silent) {
+        // Without any sound before this, browsers don't play the video there, or play this too early
+        const { duration } = packet;
+        for (let count = Math.floor((timestamp - from) / duration + 0.01); count > 0; count--) {
+          const quiet = packet.clone({ data: silent, timestamp: timestamp - count * duration });
+          yield { timestamp: quiet.timestamp, bytes: quiet.byteLength, add: () => source.add(quiet, meta) };
+        }
+      }
+      isFirst = false;
+      const moved = packet.clone({ timestamp });
+      yield { timestamp, bytes: packet.byteLength, add: () => source.add(moved, meta) };
     }
   }
   source.close();
@@ -544,15 +611,39 @@ async function* convertedAudioFeed(
   track: InputAudioTrack,
   source: AudioSampleSource,
   from: number,
+  delay: number,
 ): AsyncGenerator<TrackFeed, void> {
-  for await (const sample of new AudioSampleSink(track).samples(from)) {
+  let isFirst = true;
+  for await (const sample of new AudioSampleSink(track).samples(Math.max(0, from - delay))) {
     try {
+      sample.setTimestamp(sample.timestamp + delay);
+      if (isFirst && sample.timestamp > from) {
+        yield* silence(source, sample, from);
+      }
+      isFirst = false;
       yield { timestamp: sample.timestamp, bytes: 0, add: () => source.add(sample) }; // Its size is negligible
     } finally {
       sample.close(); // Also reached when a restart drops the sample before it's used
     }
   }
   source.close();
+}
+
+/** Fills the time from `from` until `before`. Browsers wouldn't play the video there without any sound. */
+async function* silence(source: AudioSampleSource, before: AudioSample, from: number): AsyncGenerator<TrackFeed, void> {
+  const { sampleRate, numberOfChannels, timestamp: end } = before;
+  for (let timestamp = from; timestamp < end; timestamp++) {
+    const frames = Math.round(Math.min(1, end - timestamp) * sampleRate);
+    if (frames > 0) {
+      const data = new Float32Array(frames * numberOfChannels);
+      const quiet = new AudioSample({ data, format: "f32", numberOfChannels, sampleRate, timestamp });
+      try {
+        yield { timestamp, bytes: 0, add: () => source.add(quiet) };
+      } finally {
+        quiet.close();
+      }
+    }
+  }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

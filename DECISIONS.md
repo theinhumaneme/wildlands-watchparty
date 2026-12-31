@@ -47,7 +47,6 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
 - **A host's browser saves the room secret and link**, as the spec says. Ending the room deletes them.
 - **`leave` isn't sent.** Closing the page closes the connection, which the host notices at once.
 - **`status` messages name the film** they're about, so a late one can't count for the next film.
-- **"Checking" isn't a status yet.** It belongs to the codec test in milestone 5.
 - **Someone who asks to join after the host ended the room** waits without an answer until the server forgets the room,
   24 hours later. Telling them would need the server to know that rooms can end.
 
@@ -64,11 +63,43 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   interval must arrive before playback resumes. With key frames 10 seconds apart at 20 Mbps, that's 25 MB.
 - **A seek cancels reads** by failing the open ones, since Mediabunny has no way to cancel a read itself.
 
+- **The seek bar stays where it was put** until the film is there, for at most 5 seconds. The film follows the host's
+  clock, so without this the bar jumped back for a moment after every move.
+
+## Audio, subtitles, chat and stats
+
+- **Our own reader for subtitles inside MKV**, as the spec plans, because Mediabunny doesn't read them. It runs in a worker
+  on the host. On a real two-hour film with four subtitle tracks, it found the same 11,043 lines as `ffmpeg`, in about a
+  second.
+- **Subtitles start off**, and audio starts with the film's first playable track.
+- **Choices are reset when the host changes films**, because track numbers mean something else in another film.
+- **Added subtitle files aren't kept after the host refreshes.** Text subtitles inside an MP4 aren't read or listed.
+- **Everyone's stats go to everyone**, without addresses. The film channel was limited to 1 and 2 Mbps in a test, and the
+  stats showed 0.9–1.1 and 2.0–2.1. Chrome's own throttling doesn't affect WebRTC, so the test slows the host's sending.
+
+## File check and codec test
+
+- **The test clips are made by `scripts/make-codec-clips.sh`**: H.264, HEVC and 10-bit HEVC, about 20 KB each.
+- **A hidden tab skips the codec test**, because browsers don't draw video there and it would fail for no reason.
+- **Going on after a refresh skips the report**, since the host has seen it, but not the test.
+
+## Look
+
+- **More than the "plain dark layout" in the spec.** The owner asked for a better look. Colors and fonts are still in one
+  file, `src/ui/theme.css`. There are no added libraries, fonts or outside files.
+- **The glow behind the film** is a 32 × 18 pixel copy of the picture, taken 2–3 times a second. It stops in fullscreen and in
+  hidden tabs.
+- **The controls fade after 3 seconds** while the film plays, except on narrow screens, where they're below it. On a
+  touchscreen the first tap only brings them back.
+- **The map lines** on pages without a film are drawn by `scripts/make-contours.mjs`.
+- **Phones have no volume slider**, only mute. iPhones don't let a page change the volume.
+
 ## Known browser limits
 
 - **Firefox can't seek in most HEVC films.** After a seek it accepts only IDR key frames, and x265 makes CRA ones by
   default. The film plays from the start, and a seek outside what's loaded shows a message to use Chrome or Safari.
-  Relabeling the frames was tried and doesn't work. The codec test planned for section 8 won't notice this by itself.
+  Relabeling the frames was tried and doesn't work. The codec test
+  doesn't notice this.
 
 ## Reused code
 
