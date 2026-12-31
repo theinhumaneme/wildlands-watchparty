@@ -1,153 +1,205 @@
-// Renders the mountains behind the first page: node scripts/make-dusk.mjs
+// Paints the sunset behind the first page, and the pines on its sides: node scripts/make-dusk.mjs
 import { writeFileSync } from "node:fs";
 import { chromium } from "@playwright/test";
 
 const browser = await chromium.launch({ channel: "chromium" });
 const page = await browser.newPage();
-const image = await page.evaluate(() => {
+const images = await page.evaluate(() => {
   const [W, H] = [2560, 1440];
-  const canvas = Object.assign(document.createElement("canvas"), { width: W, height: H });
-  const c = canvas.getContext("2d");
-  let seed = 20;
+  const SUN = [1090, 800, 104];
+  const TOWER = [1512, 940]; // Where the lookout in Campfire.tsx stands
+  const PAGE = "#0b100e";
+  let seed = 41;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
-  const css = (color, alpha = 1) => `rgba(${color.map(Math.round).join()},${alpha})`;
-  const PAGE = [11, 16, 14];
-  const HAZE = [104, 122, 116];
-  const [SUN_X, SUN_Y] = [W * 0.5, H * 0.63];
+  const canvasOf = (width, height) => {
+    const canvas = Object.assign(document.createElement("canvas"), { width, height });
+    return [canvas, canvas.getContext("2d")];
+  };
+  const gradient = (c, from, to, stops) => {
+    const fill = c.createLinearGradient(0, from, 0, to);
+    stops.forEach(([at, color]) => fill.addColorStop(at, color));
+    return fill;
+  };
 
-  /** Smooth noise along a line, finer and weaker with every octave. Sharp where it turns, like a ridge. */
-  const noise = () => {
+  /** A line of hills: smooth noise, finer and weaker with every octave. */
+  const hills = (scale, octaves, isSharp) => {
     const values = Array.from({ length: 1024 }, random);
-    return (x) => {
+    const noise = (x) => {
       const i = Math.floor(x);
       const t = x - i;
       const s = t * t * (3 - 2 * t);
       return values[i & 1023] * (1 - s) + values[(i + 1) & 1023] * s;
     };
-  };
-  const ridges = (scale, octaves) => {
-    const n = noise();
-    const from = random() * 500;
     return (x) => {
       let [sum, size, frequency, total] = [0, 1, 1 / scale, 0];
       for (let o = 0; o < octaves; o++) {
-        const v = 1 - Math.abs(2 * n(from + x * frequency + o * 37) - 1);
-        sum += size * v * v;
+        const v = noise(100 + x * frequency + o * 37);
+        sum += size * (isSharp ? (1 - Math.abs(2 * v - 1)) ** 1.5 : v);
         total += size;
-        size *= 0.47;
-        frequency *= 2.13;
+        size *= 0.42;
+        frequency *= 2.2;
       }
       return sum / total;
     };
   };
 
-  const sky = c.createLinearGradient(0, 0, 0, H * 0.75);
-  [
-    [0, PAGE],
-    [0.3, [14, 25, 25]],
-    [0.6, [32, 52, 51]],
-    [0.82, [72, 92, 86]],
-    [1, [122, 124, 104]],
-  ].forEach(([at, color]) => sky.addColorStop(at, css(color)));
-  c.fillStyle = sky;
-  c.fillRect(0, 0, W, H);
-  const glow = (radius, alpha, color = [255, 158, 78]) => {
-    c.save();
-    c.globalCompositeOperation = "screen";
-    c.translate(SUN_X, SUN_Y);
-    c.scale(1.9, 1);
-    const light = c.createRadialGradient(0, 0, 0, 0, 0, radius);
-    light.addColorStop(0, css(color, alpha));
-    light.addColorStop(0.4, css(color, alpha * 0.38));
-    light.addColorStop(1, css(color, 0));
-    c.fillStyle = light;
-    c.fillRect(-W, -H, 2 * W, 2 * H);
-    c.restore();
+  /** Adds a pine to the path: boughs that hang a little, longer towards the ground. */
+  const pine = (c, x, foot, h) => {
+    const w = h * (0.16 + random() * 0.06);
+    const steps = Math.min(26, Math.max(5, Math.round(h / 9)));
+    c.moveTo(x, foot - h);
+    for (const side of [1, -1]) {
+      const points = [];
+      for (let i = 1; i <= steps; i++) {
+        const t = i / steps;
+        const reach = w * t ** 0.8 * (0.7 + random() * 0.5);
+        points.push(
+          [x + side * reach, foot - h + h * (t + 0.25 / steps)],
+          [x + side * reach * 0.42, foot - h + h * (t - 0.15 / steps)],
+        );
+      }
+      (side === 1 ? points : points.reverse()).forEach((point) => c.lineTo(...point));
+    }
+    c.closePath();
   };
-  glow(760, 0.62);
-  glow(260, 0.5, [255, 206, 140]);
-  for (let i = 0; i < 220; i++) {
-    const y = random() ** 1.7 * H * 0.42;
-    c.fillStyle = css([235, 240, 235], (0.12 + random() * 0.45) * (1 - y / (H * 0.45)));
+
+  const [scene, c] = canvasOf(W, H);
+  c.fillStyle = gradient(c, 0, 900, [
+    [0, "#140f22"],
+    [0.24, "#291738"],
+    [0.46, "#53234d"],
+    [0.64, "#96364f"],
+    [0.79, "#db5b41"],
+    [0.91, "#fb9148"],
+    [1, "#ffc069"],
+  ]);
+  c.fillRect(0, 0, W, H);
+  for (let i = 0; i < 170; i++) {
+    const y = random() ** 1.5 * 480;
+    c.fillStyle = `rgba(255,232,220,${(0.15 + random() * 0.5) * (1 - y / 520)})`;
     c.beginPath();
-    c.arc(random() * W, y, 0.6 + random() * 1.1, 0, 7);
+    c.arc(random() * W, y, 0.7 + random() * 1.2, 0, 7);
     c.fill();
   }
+  // Long clouds, lit from below
+  for (const [x, y, length, thick, color] of [
+    [420, 590, 1000, 26, "#b8434e"],
+    [1980, 545, 1100, 30, "#9b3850"],
+    [1700, 655, 760, 18, "#e96a45"],
+    [700, 690, 620, 14, "#f07f49"],
+    [2330, 700, 600, 16, "#f58a4a"],
+    [150, 480, 700, 22, "#6f2b50"],
+  ]) {
+    const line = hills(90, 3);
+    c.beginPath();
+    for (let step = 0; step <= 200; step++) {
+      const t = step / 200;
+      c.lineTo(x + (t - 0.5) * length, y - Math.sin(Math.PI * t) ** 0.7 * thick * (0.3 + 1.3 * line(t * length)));
+    }
+    for (let step = 200; step >= 0; step--) {
+      const t = step / 200;
+      c.lineTo(x + (t - 0.5) * length, y + Math.sin(Math.PI * t) * thick * 0.25);
+    }
+    c.fillStyle = color;
+    c.globalAlpha = 0.62;
+    c.fill();
+    c.globalAlpha = 1;
+  }
+  const glow = (radius, alpha) => {
+    const light = c.createRadialGradient(SUN[0], SUN[1], 0, SUN[0], SUN[1], radius);
+    light.addColorStop(0, `rgba(255,190,96,${alpha})`);
+    light.addColorStop(0.45, `rgba(255,140,74,${alpha * 0.36})`);
+    light.addColorStop(1, "rgba(255,120,70,0)");
+    c.globalCompositeOperation = "screen";
+    c.fillStyle = light;
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = "source-over";
+  };
+  glow(620, 0.75);
+  c.fillStyle = "#fff0c4";
+  c.beginPath();
+  c.arc(...SUN, 0, 7);
+  c.fill();
 
-  const LAYERS = 9;
-  for (let layer = 0; layer < LAYERS; layer++) {
-    const near = layer / (LAYERS - 1);
-    const base = H * (0.66 + 0.335 * near ** 1.25);
-    const height = H * (0.17 - 0.09 * near);
-    const line = ridges(620 - 180 * near, 8);
-    const isForest = layer >= 5;
+  // From far to near: where it is, how high, how wide its hills are, its color, the haze at its foot, and its trees
+  [
+    [905, 190, 520, "#e0683f", "#f58d4a", 0, true],
+    [965, 170, 430, "#b34549", "#d95d47", 0, true],
+    [1040, 180, 560, "#7c2f4e", "#a8414e", 0, true],
+    [1120, 130, 620, "#4d2147", "#74304f", 26],
+    [1215, 140, 700, "#2e1838", "#4a2147", 58],
+    [1330, 130, 620, "#1a1128", "#25152f", 112],
+  ].forEach(([base, height, scale, color, haze, tree, isSharp], layer) => {
+    const line = hills(scale, isSharp ? 5 : 4, isSharp);
     const top = (x) => {
-      const middle = Math.abs(x - SUN_X) / (W / 2);
-      return base - line(x) * height * (0.55 + 0.75 * middle); // Lower in the middle, where the light comes through
+      const y = base - line(x) * height * (0.7 + (0.5 * Math.abs(x - W / 2)) / (W / 2));
+      const near = layer === 2 ? Math.exp(-(((x - TOWER[0]) / 95) ** 2)) : 0;
+      return y + (TOWER[1] - y) * near;
     };
     c.beginPath();
     c.moveTo(0, H);
-    for (let x = 0; x <= W; x += 2) {
+    for (let x = 0; x <= W; x += 3) {
       c.lineTo(x, top(x));
     }
     c.lineTo(W, H);
-    if (isForest) {
-      const size = 16 + 62 * ((layer - 5) / 3) ** 1.6;
-      for (let x = -size; x < W + size; x += size * (0.16 + random() * 0.3)) {
-        const h = size * (0.65 + random() * 0.9);
-        const [foot, w] = [top(Math.min(Math.max(x, 0), W)) + size * 0.35, h * (0.17 + random() * 0.07)];
-        const steps = Math.max(4, Math.round(h / 7));
-        c.moveTo(x, foot - h);
-        for (let side = 1; side >= -1; side -= 2) {
-          const branches = [];
-          for (let i = 1; i <= steps; i++) {
-            const t = i / steps;
-            const reach = w * t ** 0.85 * (0.75 + random() * 0.45);
-            branches.push(
-              [x + side * reach, foot - h + h * t],
-              [x + side * reach * 0.52, foot - h + h * (t - 0.25 / steps)],
-            );
-          }
-          if (side === 1) {
-            branches.forEach((point) => c.lineTo(...point));
-          } else {
-            branches.reverse().forEach((point) => c.lineTo(...point));
-          }
-        }
-        c.closePath();
-      }
+    for (let x = -tree; tree && x < W + tree; x += tree * (0.2 + random() * 0.42)) {
+      pine(c, x, top(Math.min(Math.max(x, 0), W)) + tree * 0.3, tree * (0.6 + random() ** 2 * 1.1));
     }
-    const far = (1 - near) ** 1.5;
-    const color = mix(mix([24, 38, 34], PAGE, near ** 0.7), HAZE, far * 0.6);
-    // Mist gathers at the foot of each range, so the next one stands out from it
-    const mist = mix(color, HAZE, 0.42 * (1 - near) ** 0.9);
-    const fill = c.createLinearGradient(0, base - height * 1.1, 0, base + H * 0.035);
-    fill.addColorStop(0, css(color));
-    fill.addColorStop(0.45, css(mix(color, mist, 0.35)));
-    fill.addColorStop(1, css(mist));
-    c.fillStyle = fill;
-    c.fill();
-    if (layer < LAYERS - 2) {
-      glow(520 - 30 * layer, 0.34 * (1 - near) ** 0.8);
+    c.fillStyle = gradient(c, base - height * 0.75, base + 80, [
+      [0, color],
+      [1, haze],
+    ]);
+    c.fill("nonzero");
+    if (layer < 3) {
+      glow(480 - layer * 60, 0.34 - layer * 0.1);
     }
-  }
-  const end = c.createLinearGradient(0, H * 0.93, 0, H);
-  end.addColorStop(0, css(PAGE, 0));
-  end.addColorStop(1, css(PAGE));
-  c.fillStyle = end;
-  c.fillRect(0, H * 0.93, W, H);
+  });
+  c.fillStyle = gradient(c, 1290, H, [
+    [0, "#0b100e00"],
+    [1, PAGE],
+  ]);
+  c.fillRect(0, 1290, W, H);
 
   // A little grain, or the sky would show bands
   const pixels = c.getImageData(0, 0, W, H);
   for (let i = 0; i < pixels.data.length; i += 4) {
-    const grain = (random() - 0.5) * 5;
+    const grain = (random() - 0.5) * 6;
     for (let k = 0; k < 3; k++) {
       pixels.data[i + k] += grain;
     }
   }
   c.putImageData(pixels, 0, 0);
-  return canvas.toDataURL("image/webp", 0.8).split(",")[1];
+
+  const sides = [
+    [
+      [40, 1210],
+      [215, 900],
+      [345, 610],
+      [455, 380],
+    ],
+    [
+      [600, 1080],
+      [430, 1260],
+      [270, 700],
+      [150, 420],
+    ],
+  ].map((trees) => {
+    const [side, s] = canvasOf(640, 1300);
+    s.fillStyle = gradient(s, 0, 1300, [
+      [0, "#1b1029"],
+      [0.6, "#120d1b"],
+      [1, PAGE],
+    ]);
+    for (const [x, h] of trees) {
+      s.beginPath();
+      pine(s, x, 1310, h);
+      s.fill();
+    }
+    return side;
+  });
+  return [scene, ...sides].map((canvas) => canvas.toDataURL("image/webp", 0.86).split(",")[1]);
 });
-writeFileSync(new URL("../public/dusk.webp", import.meta.url), Buffer.from(image, "base64"));
+["dusk", "pines-left", "pines-right"].forEach((name, i) =>
+  writeFileSync(new URL(`../public/${name}.webp`, import.meta.url), Buffer.from(images[i], "base64")),
+);
 await browser.close();

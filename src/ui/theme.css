@@ -232,7 +232,7 @@ body:not(:has(.player-area:not([hidden]), .dusk)) {
     url("/contours.svg") center / cover;
   background-attachment: fixed;
 }
-/* The first page and invitations, in front of mountains at dusk */
+/* The first page and invitations, in front of a sunset */
 .dusk {
   position: relative;
   display: flex;
@@ -242,14 +242,38 @@ body:not(:has(.player-area:not([hidden]), .dusk)) {
   padding-top: clamp(1.5rem, 9vh, 7rem);
   text-align: center;
 }
-.dusk::before {
+.dusk::before,
+.dusk::after,
+.lookout {
   content: "";
   position: absolute;
   z-index: -1;
   inset: -3.75rem auto 0 50%; /* From behind the header down to the camp */
   width: 100vw;
-  background: url("/dusk.webp") center bottom / cover;
+  height: calc(100% + 3.75rem);
   translate: -50%;
+}
+.dusk::before {
+  background: url("/dusk.webp") top / cover;
+}
+.dusk::after {
+  background:
+    url("/pines-left.webp") left bottom / auto min(88%, 78vw) no-repeat,
+    url("/pines-right.webp") right bottom / auto min(88%, 78vw) no-repeat;
+}
+.lookout {
+  fill: #54213f;
+}
+.lookout .legs {
+  fill: none;
+  stroke: #54213f;
+  stroke-width: 3;
+}
+.lookout .window {
+  fill: #ffd98a;
+}
+.lookout .lamp {
+  opacity: 0.35;
 }
 .dusk h2 {
   max-width: 16ch;
@@ -263,7 +287,7 @@ body:not(:has(.player-area:not([hidden]), .dusk)) {
 }
 .dusk > p {
   max-width: 36rem;
-  color: #dfe5dc;
+  color: #f3e6de;
   font-size: clamp(1.0625rem, 1.5vw, 1.25rem);
   text-wrap: balance;
   text-shadow: 0 0 1.5rem var(--page);
@@ -351,10 +375,10 @@ body:not(:has(.player-area:not([hidden]), .dusk)) {
   animation: glimmer 2.3s ease-in-out infinite alternate;
 }
 .campfire .clothes {
-  fill: color-mix(in oklab, currentcolor 62%, #3a1d0c);
+  fill: color-mix(in oklab, currentcolor 58%, #5a1f1c);
 }
 .campfire .trousers {
-  fill: #33241c;
+  fill: #2c1a26;
 }
 .campfire .skin,
 .campfire .hand {
@@ -370,7 +394,7 @@ body:not(:has(.player-area:not([hidden]), .dusk)) {
   fill: color-mix(in oklab, currentcolor 45%, #ffb25e);
 }
 .campfire .dark {
-  fill: color-mix(in oklab, currentcolor 9%, #0d1210);
+  fill: color-mix(in oklab, currentcolor 9%, #140e1c);
 }
 .campfire .face,
 .campfire .sleeve,
@@ -434,6 +458,9 @@ body:not(:has(.player-area:not([hidden]), .dusk)) {
   .friend {
     animation: cheer 0.46s var(--wait) ease-in-out infinite alternate;
   }
+  .lamp {
+    animation: answer 2.8s 0.6s infinite;
+  }
   .spark {
     animation: rise 2.4s var(--wait) linear infinite;
   }
@@ -484,6 +511,26 @@ body:not(:has(.player-area:not([hidden]), .dusk)) {
   }
   to {
     transform: translateY(-6px) rotate(2deg);
+  }
+}
+/* Two short, one long */
+@keyframes answer {
+  0%,
+  8%,
+  18%,
+  26%,
+  36%,
+  62%,
+  100% {
+    opacity: 0.1;
+  }
+  2%,
+  6%,
+  20%,
+  24%,
+  38%,
+  58% {
+    opacity: 1;
   }
 }
 @keyframes rise {

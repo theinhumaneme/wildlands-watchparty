@@ -24,7 +24,7 @@ export function App() {
   if (roomId !== undefined && !(secrets && ROOM_ID_PATTERN.test(roomId))) {
     return (
       <main>
-        <h1>Wildlands</h1>
+        <h1>Wildlands Watchparty</h1>
         <p role="alert" className="panel">
           This link is incomplete. Ask whoever sent it to send the whole link again.
         </p>
@@ -33,7 +33,7 @@ export function App() {
   }
   return (
     <main>
-      <h1>Wildlands</h1>
+      <h1>Wildlands Watchparty</h1>
       {!started && <StatusLine status={status} />}
       {!started &&
         (roomId && secrets ? <Join roomId={roomId} secrets={secrets} enter={enter} /> : <Start enter={enter} />)}

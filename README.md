@@ -1,13 +1,13 @@
 <p align="center">
   <a href="https://wildlands.theinhumaneme.workers.dev">
-    <img src="docs/hero.svg" alt="Wildlands. Ten friends on a hill at night, watching a film on a huge screen between the mountains." width="100%">
+    <img src="docs/hero.svg" alt="Wildlands Watchparty. Ten friends on a hill at night, watching a film on a huge screen between the mountains." width="100%">
   </a>
 </p>
 
 <h3 align="center">You have the film. They have a browser. That's enough.</h3>
 
 <p align="center">
-  <a href="https://wildlands.theinhumaneme.workers.dev"><b>Open Wildlands</b></a> ·
+  <a href="https://wildlands.theinhumaneme.workers.dev"><b>Open Wildlands Watchparty</b></a> ·
   <a href="#how-a-room-works">How it works</a> ·
   <a href="#nobody-else-can-look-in">Privacy</a> ·
   <a href="#run-it-on-your-computer">Run it</a> ·
@@ -15,10 +15,10 @@
 </p>
 
 Screen sharing turns a beautiful film into a blurry slideshow, and "3, 2, 1, play" falls apart at the first bathroom break.
-Wildlands plays the **original file** from your computer in up to nine other browsers at once, and keeps everyone on the same
+Wildlands Watchparty plays the **original file** from your computer in up to nine other browsers at once, and keeps everyone on the same
 moment. There's nothing to install, no account, and no upload to wait for.
 
-![A film playing in Wildlands, with five people in the room and a chat next to it](docs/screenshot.png)
+![A film playing in Wildlands Watchparty, with five people in the room and a chat next to it](docs/screenshot.png)
 
 | | |
 |---|---|
@@ -86,7 +86,7 @@ That was on one computer with simulated speeds. It hasn't been measured between 
 
 <img src="docs/film.svg" alt="The file is sent in pieces, each checked. The picture is never converted, and sound only if the browser can't play it." width="100%">
 
-Browsers can't open an MKV by themselves. Wildlands unpacks it with [Mediabunny](https://mediabunny.dev) and hands the
+Browsers can't open an MKV by themselves. Wildlands Watchparty unpacks it with [Mediabunny](https://mediabunny.dev) and hands the
 picture to the browser's own player, frame for frame. One test compares every frame that reaches a guest with the original
 file, byte for byte. Only sound that a browser can't play, such as DTS, is converted, by each person's own device.
 

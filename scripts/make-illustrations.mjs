@@ -135,7 +135,7 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-
   save(
     "hero",
     640,
-    "Wildlands: ten friends on a hill at night, watching a film on a huge screen between the mountains",
+    "Wildlands Watchparty: ten friends on a hill at night, watching a film on a huge screen between the mountains",
     `<rect width="1280" height="640" fill="url(#sky)"/>${stars}${contours(900, 240, 1.25, 24, 0.07)}
 <ellipse cx="900" cy="250" rx="560" ry="330" fill="url(#halo)" class="beam"/>
 <path d="${ridge(1280, 640, 400, 95, 1.2)}" fill="#1a2b26"/>
@@ -152,8 +152,9 @@ text{font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-
 ${flame(900, 548, 0.95)}<path d="M868 552L932 540M868 540L932 552" stroke="#3b2417" stroke-width="9" stroke-linecap="round"/>
 ${seats.map((x, i) => viewer(x, 552 + Math.abs(x - 900) * 0.045 + (i % 2) * 6, PEOPLE[i][1], 1.05)).join("")}
 <g fill="#050807">${pines(-20, 90, 640, 34, 190)}${pines(90, 250, 650, 44, 95)}</g>
-${text(76, 222, "Wildlands", { size: 98, weight: 750 })}
-${lines(80, 278, ["Movie night with the people you miss.", "Straight from your computer to theirs."], { size: 27, fill: "#d5dcd2" })}
+${text(76, 176, "Wildlands", { size: 98, weight: 750 })}
+${text(79, 236, "Watchparty", { size: 54, weight: 650, fill: FIRE })}
+${lines(80, 290, ["Movie night with the people you miss.", "Straight from your computer to theirs."], { size: 27, fill: "#d5dcd2" })}
 ${["Original quality", "In sync", "End-to-end encrypted"]
   .map((label, i) => {
     const [x, w] = [
@@ -161,7 +162,7 @@ ${["Original quality", "In sync", "End-to-end encrypted"]
       [266, 102],
       [378, 222],
     ][i];
-    return box(x, 344, w, 42, { round: 21, fill: "#0b100ecc", stroke: `${FIRE}88` }) + text(x + w / 2, 371, label, { size: 19, fill: FIRE, anchor: "middle", weight: 600 });
+    return box(x, 352, w, 42, { round: 21, fill: "#0b100ecc", stroke: `${FIRE}88` }) + text(x + w / 2, 379, label, { size: 19, fill: FIRE, anchor: "middle", weight: 600 });
   })
   .join("")}`,
     `<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#070b0d"/><stop offset=".45" stop-color="#10211f"/><stop offset=".72" stop-color="#28402f"/></linearGradient>
