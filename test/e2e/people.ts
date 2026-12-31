@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import { firefox, expect, type Browser, type Page } from "@playwright/test";
 import { askToJoin, expectInRoom, letIn, openFilm, openPage } from "./room";
 
 export type Controlled = { film: { isStuck: boolean; held: (() => void)[] }; hidden: boolean };
@@ -62,3 +62,16 @@ export const person = (page: Page, name: string) =>
     .getByRole("listitem")
     .filter({ has: page.locator("bdi").getByText(name, { exact: true }) });
 export const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+
+/** Firefox next to the browser that the tests run in. */
+export const openFirefox = () =>
+  firefox.launch({
+    channel: undefined, // These two are Chrome's in this project
+    args: [],
+    // Lets it connect to another browser on this computer, also past a VPN
+    firefoxUserPrefs: {
+      "media.autoplay.default": 0,
+      "media.peerconnection.ice.loopback": true,
+      "media.peerconnection.ice.obfuscate_host_addresses": false,
+    },
+  });

@@ -24,7 +24,7 @@ export function AdvancedInfo({
         <dl>
           <dt>Video</dt>
           <dd>
-            {report.video}, {(report.bitrate / 1e6).toFixed(1)} Mbps
+            {report.video}, {(report.bitrate / 1e6).toFixed(1)} mbps
           </dd>
           <dt>Audio</dt>
           <dd>{report.audio.join(", ") || "None"}</dd>
@@ -35,7 +35,7 @@ export function AdvancedInfo({
               .join(", ") || "None inside"}
           </dd>
           <dt>Suits</dt>
-          <dd>{report.friends === 1 ? "1 friend" : `${report.friends} friends`}, with an upload speed of 50 Mbps</dd>
+          <dd>{report.friends === 1 ? "1 friend" : `${report.friends} friends`}, with an upload speed of 50 mbps</dd>
         </dl>
       )}
       <h3>Everyone's connection</h3>
@@ -110,4 +110,4 @@ export function AdvancedInfo({
   );
 }
 
-const megabits = (bytesPerSecond: number): string => `${((bytesPerSecond * 8) / 1e6).toFixed(1)} Mbps`;
+const megabits = (bytesPerSecond: number): string => `${((bytesPerSecond * 8) / 1e6).toFixed(1)} mbps`;

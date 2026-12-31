@@ -73,7 +73,7 @@ first few fires, and guests light the rest.
   SHA-256 fingerprint. Whoever sends something else is never asked again.
 - **You can opt out.** Under "Advanced info", anyone can get the film straight from the host, or stop helping.
 
-With ten people, the host limited to 8 Mbps and each guest to 4 Mbps:
+With ten people, the host limited to 8 mbps and each guest to 4 mbps:
 
 | | Straight from the host | Passed on |
 |---|---|---|
@@ -228,9 +228,10 @@ has let them in. The relay passes on encrypted data that it can't read.
 
 ## Good to know
 
-- **Not tried yet:** real phones, Safari as a guest, passing the film on between separate homes, and the relay.
+- **Not tried yet:** real phones, Safari as a guest, passing the film on between separate homes, and the relay. Long distances
+  have only been simulated: 250 ms there and back, with up to 2% of packets lost.
 - **Upload speed is the ceiling.** If everyone gets the film straight from the host, then
-  with 50 Mbps, a two-hour film can be about 36 GB for one friend, 18 GB for two, 12 GB for three, 9 GB for four or 4 GB for
+  with 50 mbps, a two-hour film can be about 36 GB for one friend, 18 GB for two, 12 GB for three, 9 GB for four or 4 GB for
   nine. "Advanced info" shows the host how many friends a film suits that way. When guests help, the host sends at most three copies, but it only works as well as their upload speeds.
 - **Phones, and guests who can't connect to each other, don't pass the film on.** Guests can turn it off for themselves
   under "Advanced info", or get the film straight from the host.

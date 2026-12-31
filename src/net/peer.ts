@@ -6,8 +6,7 @@ import { CONNECT_LIMIT, DISCONNECTED_LIMIT } from "../../shared/constants";
 import type { PeerSignal } from "../../shared/entry";
 
 /**
- * One WebRTC connection between the host and a guest. The host always makes the offer, so the two sides can never
- * collide. Signals are handled one at a time, and ICE candidates that arrive before the description are held back.
+ * One WebRTC connection between two people. Only one side ever makes offers, so the two can never collide. Signals are handled one at a time, and ICE candidates that arrive before the description are held back.
  */
 export class Peer {
   readonly pc: RTCPeerConnection;

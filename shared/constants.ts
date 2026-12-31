@@ -36,6 +36,8 @@ export const PIECE = 256 * 1024;
 export const PIECES_OPEN = 8;
 export const PIECES_OPEN_GUEST = 4;
 export const PIECES_AHEAD = 4;
+/** For guests far away, for whom the film comes over several connections. */
+export const PIECES_AHEAD_FAR = 8;
 /** Pieces kept for passing on, in bytes, and by those who don't. */
 export const PIECES_KEPT = 64 * 1024 * 1024;
 export const PIECES_KEPT_ALONE = 4 * 1024 * 1024;
@@ -56,6 +58,23 @@ export const AHEAD_GOOD = 15;
 /** How long a guest has to do well before helping one more, and rests after not keeping up, in milliseconds. */
 export const HELP_GROW = 15_000;
 export const HELP_REST = 60_000;
+/**
+ * Extra connections for guests who are this many milliseconds away, there and back: one for every `LANE_SPACING` of
+ * them, up to `LANES_MAX`. After one fails, new ones wait for `LANE_REST` milliseconds.
+ */
+export const LANES_FROM = 50;
+export const LANE_SPACING = 16;
+export const LANES_MAX = 16;
+export const LANE_REST = 10_000;
+/** Bytes asked for at once over one of them, which fit in one message, and how many of these can be on their way. */
+export const LANE_PART = 16 * 1024;
+export const LANE_OPEN = 4;
+/** How often the host may turn down a part before that's an error, and how long to wait after each, in milliseconds. */
+export const LANE_TRIES = 10;
+export const LANE_PAUSE = 200;
+/** Limits for how long such a part may take before it's asked for again over another, in milliseconds. */
+export const LANE_PATIENCE_MIN = 500;
+export const LANE_PATIENCE_MAX = 5000;
 /** Film bytes carried by one data channel message. Stays under every browser's message size limit. */
 export const FILM_CHUNK = 60 * 1024;
 /** Stop sending above this much unsent data, and resume below the lower mark. */

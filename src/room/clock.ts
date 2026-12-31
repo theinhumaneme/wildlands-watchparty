@@ -16,6 +16,11 @@ export class HostClock {
     this.samples = [...this.samples.slice(-4), { roundTrip, offset: hostTime - (sentAt + roundTrip / 2) }];
   }
 
+  /** The shortest time there and back lately, in milliseconds. */
+  get roundTrip(): number {
+    return Math.min(...this.samples.map(({ roundTrip }) => roundTrip));
+  }
+
   /** Whether it can be used yet. */
   get isSet(): boolean {
     return this.samples.length > 0;

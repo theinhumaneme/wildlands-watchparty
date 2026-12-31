@@ -32,6 +32,7 @@ import { Entry } from "../room/entry";
 import { Follower, FOLLOW_INTERVAL } from "../room/follow";
 import { SubtitleLines } from "../room/lines";
 import { isPhoneOrTablet } from "../device";
+import { Lanes } from "./lanes";
 import { Links } from "./links";
 import { FilmPieces } from "./pieces";
 import { Peer } from "./peer";
@@ -59,6 +60,7 @@ interface Connection {
   /** The host's clock starts over when its page is refreshed, so every connection measures it anew. */
   clock: HostClock;
   filmChannel: PromiseWithResolvers<RTCDataChannel>;
+  lanes: Lanes;
 }
 
 /** What to play right now, and how. Stays in place while a lost connection is being replaced. */
@@ -117,6 +119,11 @@ export async function joinRoom(
     }
   };
   const ping = () => send({ t: "ping", sentAt: performance.now() });
+
+  const hangUp = (ended: Connection | undefined) => {
+    ended?.lanes.close();
+    ended?.peer.close();
+  };
 
   const reportStatus = () => {
     if (showing) {
@@ -254,7 +261,7 @@ export async function joinRoom(
     if (connection !== ended) {
       return;
     }
-    ended.peer.close();
+    hangUp(ended);
     connection = undefined;
     setHostGone(true);
     waitForHost(
@@ -269,7 +276,7 @@ export async function joinRoom(
     clearTimeout(askSoon);
     links?.close();
     links = undefined;
-    connection?.peer.close();
+    hangUp(connection);
     showing?.player.stop();
     connection = state = showing = undefined;
     isHostGone = false;
@@ -362,6 +369,8 @@ export async function joinRoom(
       filmId,
       size,
       sources: () => links?.sources ?? [],
+      lanes: () => connection?.lanes.channels ?? [],
+      isFar: () => connection?.lanes.areNeeded ?? false,
       isHelping: () => links?.isHelping ?? false,
       askPrints: (batch) => send({ t: "prints", film: filmId, batch }),
       onBad: (id) => send({ t: "apart", id, isBad: true }),
@@ -395,6 +404,8 @@ export async function joinRoom(
     reportStatus();
     onStatus({ message: "Loading the film.", error: false });
     const stopWatching = watchOpening(next);
+    const opened = new AbortController();
+    reader.prepare(opened.signal);
     try {
       await player.check(wantedAudio());
       await testVideo(player.videoKind);
@@ -414,6 +425,7 @@ export async function joinRoom(
       return;
     } finally {
       stopWatching();
+      opened.abort();
     }
     if (showing === next) {
       next.isStarted = true;
@@ -429,7 +441,7 @@ export async function joinRoom(
     if (connection?.hostKey === hostKey && number <= connection.number) {
       return;
     }
-    connection?.peer.close();
+    hangUp(connection);
     const peer = new Peer(
       iceServers,
       (signal) => sendToHost({ kind: "signal", conn: number, signal }),
@@ -447,6 +459,7 @@ export async function joinRoom(
       peer,
       clock: new HostClock(),
       filmChannel: Promise.withResolvers<RTCDataChannel>(),
+      lanes: new Lanes(iceServers, send, () => showing?.reader.lanesChanged()),
     };
     connection = current;
     peer.pc.ondatachannel = ({ channel }) => {
@@ -471,6 +484,7 @@ export async function joinRoom(
     switch (message?.t) {
       case "pong":
         from.clock.addPing(message.sentAt, message.hostTime, performance.now());
+        from.lanes.fit(from.clock.roundTrip);
         return followNow();
       case "welcome": {
         const { film } = message;
@@ -507,6 +521,8 @@ export async function joinRoom(
         return save();
       case "share":
         return links?.arrange(message.from, message.to);
+      case "lane":
+        return from.lanes.signal(message.lane, message.signal);
       case "peer":
         return links?.signal(message.from, message.link, message.signal);
       case "prints":
@@ -614,7 +630,7 @@ export async function joinRoom(
     clearTimeout(askSoon);
     signaling.close();
     links?.close();
-    connection?.peer.close();
+    hangUp(connection);
     showing?.player.stop();
   };
 

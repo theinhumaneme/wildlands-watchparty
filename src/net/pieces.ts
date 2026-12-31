@@ -3,6 +3,7 @@ import {
   PIECE_LIMIT,
   PIECE_REST,
   PIECES_AHEAD,
+  PIECES_AHEAD_FAR,
   PIECES_KEPT,
   PIECES_KEPT_ALONE,
   PIECES_OPEN,
@@ -10,7 +11,8 @@ import {
   PRINTS_BATCH,
 } from "../../shared/constants";
 import { sha256, toBase64Url, type Bytes } from "../../shared/bytes";
-import { FilmReader, type Servable } from "./film";
+import { collect, FilmReader, type Servable } from "./film";
+import { HostFilm } from "./lanes";
 
 /** Another guest who can pass on the film. */
 export interface Source {
@@ -23,6 +25,10 @@ export interface PiecesOptions {
   size: number;
   /** Whom to ask, best first. The host is always the last resort. */
   sources: () => readonly Source[];
+  /** Extra open connections to the host. */
+  lanes: () => readonly RTCDataChannel[];
+  /** Whether the host is so far away that asking for anything takes long. */
+  isFar: () => boolean;
   /** Whether others get the film from here, so that it's worth keeping. */
   isHelping: () => boolean;
   /** Asks the host for the fingerprints of a batch of pieces. The answer goes to `addPrints`. */
@@ -44,6 +50,8 @@ interface Record {
   channel: RTCDataChannel;
   open: number;
   restsUntil: number;
+  /** How often in a row it has had to rest. */
+  failures: number;
   /** How long a piece usually takes, in milliseconds. */
   pace: number | null;
 }
@@ -59,7 +67,7 @@ const TRY_BACKUP = 16;
  */
 export class FilmPieces implements Servable {
   readonly size: number;
-  private readonly host: FilmReader;
+  private readonly host: HostFilm;
   private readonly fromHost = { open: 0 };
   private readonly kept = new Map<number, Bytes>();
   private readonly pending = new Map<number, Loading>();
@@ -69,12 +77,14 @@ export class FilmPieces implements Servable {
   private readonly streams = new Map<ReadableStreamDefaultController<Uint8Array>, AbortController>();
   private readonly waiting: (() => void)[] = [];
   private count = 0;
+  /** Until when to get the end of the film, if it turns out that the host is far away. */
+  private preparing: AbortSignal | undefined;
   /** From whom the last piece came, or null for the host. */
   lastFrom: string | null = null;
 
   constructor(private readonly options: PiecesOptions) {
     this.size = options.size;
-    this.host = new FilmReader(options.filmId, options.size);
+    this.host = new HostFilm(options);
   }
 
   /** Film bytes that have arrived so far. */
@@ -104,6 +114,27 @@ export class FilmPieces implements Servable {
     }
   }
 
+  /** Call when `lanes` has changed. */
+  lanesChanged(): void {
+    this.host.changed();
+    this.prepareIfFar();
+  }
+
+  /** Gets the end of the film as well while it's opened, where its index often is, if asking for it later takes long. */
+  prepare(signal: AbortSignal): void {
+    this.preparing = signal;
+    this.prepareIfFar();
+  }
+
+  private prepareIfFar(): void {
+    const signal = this.preparing;
+    if (signal && !signal.aborted && this.options.isFar()) {
+      this.preparing = undefined;
+      const last = Math.floor((this.size - 1) / PIECE);
+      [0, last, last - 1].filter((i) => i >= 0).forEach((i) => this.get(i, signal).catch(() => undefined));
+    }
+  }
+
   addPrints(batch: number, prints: readonly string[]): void {
     this.unanswered.delete(batch);
     this.prints.get(batch)?.resolve(prints);
@@ -121,7 +152,11 @@ export class FilmPieces implements Servable {
       pull: async () => {
         const index = Math.floor(position / PIECE);
         const needed = this.get(index, abort.signal); // Asked for first
-        for (let i = 1; i < PIECES_AHEAD && (index + i) * PIECE < this.size; i++) {
+        // Reading ahead is for playing. A look at the film's index or its first bytes shouldn't have to wait for more.
+        const isGoingOn = end - start > PIECE || this.kept.has(index - 1) || this.pending.has(index - 1);
+        const ahead = this.options.isFar() ? PIECES_AHEAD_FAR : PIECES_AHEAD;
+        const limit = isGoingOn ? this.size : Math.min(end, this.size);
+        for (let i = 1; i < ahead && (index + i) * PIECE < limit; i++) {
           this.get(index + i, abort.signal).catch(() => undefined); // Reported when it's needed
         }
         const piece = await needed.catch((error: unknown) => {
@@ -240,10 +275,11 @@ export class FilmPieces implements Servable {
       }
       await this.turn(record, PIECES_OPEN_GUEST, signal);
       const askedAt = now();
-      // Others may be in line before this piece, so what counts is whether anything comes at all
+      // Others may be in line before this piece, so what counts is whether anything comes at all. For those far from the
+      // host that's not enough: over a single connection it can keep coming and still be too slow to watch.
       const silent = new AbortController();
       const timer = setInterval(() => {
-        if (now() - Math.max(askedAt, record.reader.heardAt) > PIECE_LIMIT) {
+        if (now() - (this.options.isFar() ? askedAt : Math.max(askedAt, record.reader.heardAt)) > PIECE_LIMIT) {
           silent.abort();
         }
       }, PIECE_LIMIT / 6);
@@ -253,20 +289,23 @@ export class FilmPieces implements Servable {
       this.nextTurn(record);
       signal.throwIfAborted();
       if (!piece) {
-        record.restsUntil = now() + PIECE_REST;
+        if (record.restsUntil <= now()) {
+          record.restsUntil = now() + PIECE_REST * 2 ** record.failures++; // Trying again costs time too
+        }
       } else if ((await printOf(piece)) !== print) {
         record.restsUntil = Infinity;
         onBad(id);
       } else {
         const took = now() - askedAt;
+        record.failures = 0;
         record.pace = record.pace === null ? took : record.pace * 0.8 + took * 0.2;
         this.lastFrom = id;
         return piece;
       }
     }
-    await this.turn(this.fromHost, PIECES_OPEN, signal);
+    await this.turn(this.fromHost, this.options.isFar() ? PIECES_AHEAD_FAR : PIECES_OPEN, signal);
     try {
-      const piece = await collect(this.host.read(start, end), end - start, signal);
+      const piece = await this.host.fetch(start, end, signal);
       this.lastFrom = null;
       return piece;
     } finally {
@@ -286,7 +325,7 @@ export class FilmPieces implements Servable {
     if (record?.channel !== channel) {
       const reader = record?.reader ?? new FilmReader(this.options.filmId, this.size);
       reader.attach(channel);
-      record = { reader, channel, open: 0, restsUntil: 0, pace: null };
+      record = { reader, channel, open: 0, restsUntil: 0, failures: 0, pace: null };
       this.records.set(id, record);
     }
     return record;
@@ -316,32 +355,6 @@ export class FilmPieces implements Servable {
   private nextTurn(from: { open: number }): void {
     from.open--;
     this.waiting.splice(0).forEach((go) => go());
-  }
-}
-
-/** Everything in a stream, unless it ends early or isn't needed any more. */
-async function collect(stream: ReadableStream<Uint8Array>, size: number, signal: AbortSignal): Promise<Bytes> {
-  const reader = stream.getReader();
-  const stop = () => void reader.cancel().catch(() => undefined);
-  signal.addEventListener("abort", stop, { once: true });
-  try {
-    const piece = new Uint8Array(size);
-    let filled = 0;
-    for (;;) {
-      signal.throwIfAborted();
-      const { done, value } = await reader.read();
-      if (done) {
-        break;
-      }
-      piece.set(value, filled);
-      filled += value.byteLength;
-    }
-    if (filled !== size) {
-      throw new Error("A part of the film is missing");
-    }
-    return piece;
-  } finally {
-    signal.removeEventListener("abort", stop);
   }
 }
 

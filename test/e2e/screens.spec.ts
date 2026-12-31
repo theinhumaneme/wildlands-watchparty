@@ -1,8 +1,8 @@
 import { mkdtemp, open, copyFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { devices, expect, firefox, test, type Page } from "@playwright/test";
-import { control, openRoomWith, person, press, resumeFilm, stopFilm } from "./people";
+import { devices, expect, test, type Page } from "@playwright/test";
+import { openFirefox, control, openRoomWith, person, press, resumeFilm, stopFilm } from "./people";
 import {
   askToJoin,
   currentTime,
@@ -182,16 +182,7 @@ test("a guest who gets the chat but not the film is told so, and goes on if it c
 });
 
 test("a guest in Firefox watches along, and doesn't hold up the others if it can't go on", async ({ browser }) => {
-  const firefoxBrowser = await firefox.launch({
-    channel: undefined, // These two are Chrome's in this project
-    args: [],
-    // Lets it connect to another browser on this computer, also past a VPN
-    firefoxUserPrefs: {
-      "media.autoplay.default": 0,
-      "media.peerconnection.ice.loopback": true,
-      "media.peerconnection.ice.obfuscate_host_addresses": false,
-    },
-  });
+  const firefoxBrowser = await openFirefox();
   try {
     const { host, link } = await openRoomWith(browser, [], "hevc10-aac.mkv");
     const ana = await (await firefoxBrowser.newContext({ permissions: [] })).newPage();

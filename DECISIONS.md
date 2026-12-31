@@ -198,12 +198,33 @@ The spec leaves this out. The owner asked for it, and accepted that guests can f
 - **Fine as they are:** a film starts in 0.2–0.3 seconds, also with converted sound. Playing keeps the page's main thread 1–4%
   busy, for a host with nine guests too. A 36 Mbps film goes to one guest at about 350 Mbps. Subtitles in an 800 MB film are
   found in 2 to 2.5 seconds. Nothing here is slow enough for WebAssembly of our own to help.
-- **Looked at and left alone.** A guest's smallest read fetches a megabyte, because reading ahead is what makes seeking
-  and full speed work over a long distance, and the pieces are kept. Saving the room every 5 seconds takes too little
+- **Looked at and left alone.** Saving the room every 5 seconds takes too little
   time to measure in it. On the first page the player is loaded once someone starts using the page, and on an invitation
   right away.
 - **Relay credentials are reused for an hour** in each room, and if they can't be had within 5 seconds people connect
   without. Only tested without a relay, since there is none set up.
+
+## Long distances
+
+Friends in India saw the timeline move while the film kept loading. `test/e2e/far.ts` puts such a distance between pages on
+one computer: 250 ms there and back, and lost packets. Browsers slow a connection down for every lost packet, and the longer
+the way, the longer it takes to recover. At 1% loss, one connection carried 0.2–0.6 Mbps, and a film needs 2 or more.
+
+- **Guests more than 50 ms away open up to 16 extra connections to the host**, for the film only. It comes in parts of
+  16 KB over all of them, and a part that takes too long is asked for again over another. Several data channels in one
+  connection wouldn't help, because they slow down together. Nearby guests use one connection, as before.
+- **They drop a helper who takes over 3 seconds for a piece**, and get it from the host. This costs the host more upload.
+- **Those connections deliver messages in any order**, so one lost packet holds up only its own part. Every answer has to fit in
+  one message then. When larger ones were sent over them, film sometimes arrived scrambled, before this was fixed.
+- **A film's index is fetched along with its beginning**, and small looks into a film no longer read ahead.
+
+| 250 ms, a 1.9 Mbps film | Ready before | Ready now | Download now |
+|---|---|---|---|
+| 0.5% of packets lost | never | 9.5 s | 5.4 Mbps |
+| 2% lost | never | 12 s | 4.1 Mbps |
+
+At 1% loss a film also played for 20 seconds without stopping for one guest, and for five who were all that far apart.
+All of this is simulated. It hasn't been tried between real continents yet.
 
 ## Reused code
 

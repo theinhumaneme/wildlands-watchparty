@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { HELP_GROW, PIECE, PRINTS_BATCH } from "../../shared/constants";
+import { HELP_GROW, LANE_OPEN, PIECE, PRINTS_BATCH } from "../../shared/constants";
 import { type Servable, servableFile, serveFilm } from "../../src/net/film";
+import { HostFilm } from "../../src/net/lanes";
 import { FilmPieces, printOf, type Source } from "../../src/net/pieces";
 import { Sharing } from "../../src/room/sharing";
 
@@ -126,11 +127,13 @@ class FakeChannel extends EventTarget {
   change = (data: unknown) => data;
   send(data: unknown) {
     const sent = this.change(data);
-    const { other } = this;
     if (sent !== null) {
-      const received = sent instanceof Uint8Array ? sent.slice().buffer : sent;
-      setTimeout(() => other?.dispatchEvent(Object.assign(new Event("message"), { data: received })));
+      this.pass(sent);
     }
+  }
+  pass(sent: unknown) {
+    const received = sent instanceof Uint8Array ? sent.slice().buffer : sent;
+    setTimeout(() => this.other?.dispatchEvent(Object.assign(new Event("message"), { data: received })));
   }
 }
 function pairOfChannels() {
@@ -158,6 +161,8 @@ describe("the film in pieces", () => {
       filmId: "film",
       size: film.byteLength,
       sources: () => sources,
+      lanes: () => [],
+      isFar: () => false,
       isHelping: () => isHelping,
       askPrints: async (batch) => {
         const prints: string[] = [];
@@ -241,5 +246,81 @@ describe("the film in pieces", () => {
     helper.pieces.cancelAll();
     await expect(own).rejects.toThrow();
     expect(Buffer.compare(await theirs, film)).toBe(0);
+  });
+
+  describe("over several connections", () => {
+    /** Extra connections to a host. `far.change` decides what gets through. */
+    function lanes(count: number) {
+      const all = Array.from({ length: count }, pairOfChannels);
+      const open = new Set(all);
+      let isFar = true;
+      const asked = all.map(() => 0);
+      all.forEach(({ far, there }, i) => {
+        serveFilm(far, () => ({ film: { filmId: "film" }, source: servableFile(file) }));
+        there.addEventListener("message", ({ data }: any) => (asked[i]! += "r" in JSON.parse(data) ? 1 : 0));
+      });
+      const host = new HostFilm({
+        filmId: "film",
+        size: film.byteLength,
+        lanes: () => [...open].map(({ channel }) => channel),
+        isFar: () => isFar,
+      });
+      host.changed();
+      const close = (i: number) => {
+        open.delete(all[i]!);
+        host.changed();
+      };
+      const fetch = async (end: number) =>
+        expect(Buffer.compare(await host.fetch(0, end, new AbortController().signal), film.slice(0, end))).toBe(0);
+      return { all, asked, host, close, fetch, near: () => (isFar = false) };
+    }
+
+    it("spreads a piece over all of them", async () => {
+      const { asked, fetch } = lanes(4);
+      await fetch(PIECE);
+      expect(Math.max(...asked)).toBeLessThanOrEqual(LANE_OPEN + 1);
+      expect(Math.min(...asked)).toBeGreaterThan(1);
+    });
+
+    it("asks another when one goes silent, closes or turns it down", async () => {
+      const { all, asked, close, fetch } = lanes(4);
+      all[0]!.there.change = () => null;
+      all[1]!.there.change = () => null;
+      setTimeout(() => close(1), 50);
+      const refusal = new Uint8Array(8);
+      all[2]!.there.change = (data) => {
+        refusal.set((data as Uint8Array).subarray(0, 4));
+        refusal[7] = 2;
+        return asked[2]! < 4 ? refusal : data;
+      };
+      await fetch(PIECE);
+    });
+
+    it("puts nothing in the wrong place when messages overtake each other", async () => {
+      const { all, fetch, near } = lanes(3);
+      all.forEach(({ channel, there }) => {
+        Object.assign(channel, { ordered: false });
+        const held: Uint8Array[] = [];
+        there.change = (data) => {
+          held.push((data as Uint8Array).slice());
+          setTimeout(() => held.length > 0 && there.pass(held.pop()!), held.length * 5); // Last one first
+          return null;
+        };
+      });
+      near(); // Asks for whole pieces, as before it's known how far away the host is
+      await fetch(PIECE);
+    });
+
+    it("waits for a connection when there are none, unless it isn't needed any more", async () => {
+      const { all, host, close, fetch } = lanes(1);
+      close(0);
+      const stop = new AbortController();
+      const canceled = host.fetch(0, PIECE, stop.signal);
+      const waiting = fetch(PIECE);
+      stop.abort();
+      host.attach(all[0]!.channel);
+      await expect(canceled).rejects.toThrow();
+      await waiting;
+    });
   });
 });

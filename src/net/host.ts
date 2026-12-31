@@ -3,6 +3,7 @@ import { randomId } from "../../shared/bytes";
 import {
   BUFFER_AHEAD_SECONDS,
   FILM_LOW_WATER,
+  LANES_MAX,
   PIECE,
   PRINTS_BATCH,
   SAVE_INTERVAL,
@@ -39,6 +40,8 @@ interface Connection {
   number: number;
   peer: Peer;
   control: RTCDataChannel;
+  /** Extra connections that a guest far away has asked for, by their number. */
+  lanes: Map<number, Peer>;
   /** Whether it ever worked. */
   isOpen: boolean;
   bytesSent: number;
@@ -206,7 +209,11 @@ export async function hostRoom(
     }
     await Promise.all(
       [...connections.values()].map(async (connection) => {
-        const { bytesSent } = await readLink(connection.peer.pc);
+        const peers = [connection.peer, ...connection.lanes.values()];
+        const bytesSent = (await Promise.all(peers.map(({ pc }) => readLink(pc)))).reduce(
+          (sum, link) => sum + link.bytesSent,
+          0,
+        );
         uploaded += Math.max(0, bytesSent - connection.bytesSent);
         connection.bytesSent = bytesSent;
       }),
@@ -323,6 +330,7 @@ export async function hostRoom(
   const disconnect = (memberId: string) => {
     const connection = connections.get(memberId);
     connections.delete(memberId);
+    connection?.lanes.forEach((lane) => lane.close());
     connection?.peer.close();
     sharing.leave(memberId);
     arrange();
@@ -347,12 +355,31 @@ export async function hostRoom(
       () => lost(member, number),
     );
     const control = peer.pc.createDataChannel("control");
-    const connection: Connection = { number, peer, control, isOpen: false, bytesSent: 0, printing: Promise.resolve() };
+    const connection: Connection = {
+      number,
+      peer,
+      control,
+      lanes: new Map(),
+      isOpen: false,
+      bytesSent: 0,
+      printing: Promise.resolve(),
+    };
     connections.set(member.id, connection);
-    serveFilm(
-      peer.pc.createDataChannel("film"),
-      () => showing && { film: showing.film, source: servableFile(showing.file) },
-    );
+    const current = () => showing && { film: showing.film, source: servableFile(showing.file) };
+    serveFilm(peer.pc.createDataChannel("film"), current);
+    const openLane = (number: number) => {
+      const drop = () => {
+        connection.lanes.delete(number);
+        lane.close();
+      };
+      const lane: Peer = new Peer(iceServers, (signal) => send(control, { t: "lane", lane: number, signal }), drop);
+      lane.pc.ondatachannel = ({ channel }) => {
+        channel.addEventListener("close", drop);
+        serveFilm(channel, current);
+      };
+      connection.lanes.set(number, lane);
+      return lane;
+    };
     control.onopen = () => {
       connection.isOpen = true;
       const film = showing?.film ?? null;
@@ -398,6 +425,11 @@ export async function hostRoom(
                 signal: message.signal,
               })
             : undefined;
+        case "lane": {
+          const { lane, signal } = message;
+          const isNew = signal.sdp?.type === "offer" && connection.lanes.size < LANES_MAX;
+          return (connection.lanes.get(lane) ?? (isNew ? openLane(lane) : undefined))?.handleSignal(signal);
+        }
         case "apart":
           if (sharing.plan.get(member.id)?.includes(message.id)) {
             if (message.isBad) {

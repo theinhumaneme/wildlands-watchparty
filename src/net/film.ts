@@ -226,7 +226,9 @@ export class FilmReader {
 
   private request(read: OpenRead): void {
     read.id = nextId++;
-    read.requestEnd = Math.min(read.position + FILM_MAX_REQUEST, read.end);
+    // Messages don't say which part they hold, so where they can overtake each other, every answer has to fit in one
+    const limit = this.channel?.ordered === false ? FILM_CHUNK : FILM_MAX_REQUEST;
+    read.requestEnd = Math.min(read.position + limit, read.end);
     this.reads.set(read.id, read);
     this.send({ r: read.id, film: this.filmId, start: read.position, end: read.requestEnd });
   }
@@ -275,5 +277,31 @@ export class FilmReader {
         read.controller.close();
       }
     }
+  }
+}
+
+/** Everything in a stream, unless it ends early or isn't needed any more. */
+export async function collect(stream: ReadableStream<Uint8Array>, size: number, signal: AbortSignal): Promise<Bytes> {
+  const reader = stream.getReader();
+  const stop = () => void reader.cancel().catch(() => undefined);
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const piece = new Uint8Array(size);
+    let filled = 0;
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      piece.set(value, filled);
+      filled += value.byteLength;
+    }
+    if (filled !== size) {
+      throw new Error("A part of the film is missing");
+    }
+    return piece;
+  } finally {
+    signal.removeEventListener("abort", stop);
   }
 }

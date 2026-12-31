@@ -91,6 +91,8 @@ export type ToHost =
   /** Can't connect to this guest, or got something from them that isn't the film. */
   | { t: "apart"; id: string; isBad: boolean }
   | { t: "prints"; film: string; batch: number }
+  /** About an extra connection for the film, which this guest numbered. */
+  | { t: "lane"; lane: number; signal: PeerSignal }
   /** The hash of the token this guest would take over with. */
   | { t: "heir"; hash: string };
 
@@ -100,6 +102,8 @@ export type ToGuest =
   | { t: "welcome"; members: Person[]; you: string; film: Film | null; state: RoomState | null }
   /** Everyone in the room, host first. */
   | { t: "members"; members: Person[] }
+  /** The answer about an extra connection. */
+  | { t: "lane"; lane: number; signal: PeerSignal }
   | { t: "film"; film: Film; state: RoomState }
   | { t: "state"; state: RoomState }
   | { t: "notice"; notice: Notice }
@@ -171,6 +175,7 @@ export const isToHost: Check<ToHost> = either(
   object({ t: literal("peer"), to: id, link: integer, signal: isPeerSignal }),
   object({ t: literal("apart"), id, isBad: boolean }),
   object({ t: literal("prints"), film: id, batch: integer }),
+  object({ t: literal("lane"), lane: integer, signal: isPeerSignal }),
   object({ t: literal("heir"), hash: string(43, 43) }),
 ) as Check<ToHost>;
 
@@ -178,6 +183,7 @@ export const isToGuest: Check<ToGuest> = either(
   object({ t: literal("pong"), sentAt: number, hostTime: number }),
   object({ t: literal("welcome"), members: isMembers, you: id, film: orNone(isFilm), state: orNone(isState) }),
   object({ t: literal("members"), members: isMembers }),
+  object({ t: literal("lane"), lane: integer, signal: isPeerSignal }),
   object({ t: literal("film"), film: isFilm, state: isState }),
   object({ t: literal("state"), state: isState }),
   object({

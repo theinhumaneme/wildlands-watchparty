@@ -382,13 +382,13 @@ test("everyone sees everyone's stats, without addresses", async ({ browser }) =>
     const rows = page.getByRole("table").getByRole("row");
     await expect(rows).toHaveCount(4);
     await expect(rows.filter({ hasText: "Ana" }).last()).toContainText("Direct");
-    await expect(page.getByText("The film needs 1.4 Mbps per person.")).toBeVisible();
+    await expect(page.getByText("The film needs 1.4 mbps per person.")).toBeVisible();
     expect(await page.locator(".stats").innerText()).not.toMatch(/\d+\.\d+\.\d+\.\d+|[0-9a-f]+:[0-9a-f]*:[0-9a-f]/i);
   }
 });
 
 for (const megabits of [1, 2]) {
-  test(`stats match a connection limited to ${megabits} Mbps`, async ({ browser }) => {
+  test(`stats match a connection limited to ${megabits} mbps`, async ({ browser }) => {
     const { host, guests } = await openRoomWith(browser, ["Ana"], "h264-dts.mkv");
     const [ana] = guests as [Page];
     // The browser's own throttling doesn't touch WebRTC, so the host's film channel is slowed down instead
@@ -413,10 +413,10 @@ for (const megabits of [1, 2]) {
     const row = ana.getByRole("table").getByRole("row").filter({ hasText: "Ana" }).last();
     const seen: number[] = [];
     for (let i = 0; i < 4; i++) {
-      seen.push(Number(/([\d.]+) Mbps/.exec(await row.innerText())![1]));
+      seen.push(Number(/([\d.]+) mbps/.exec(await row.innerText())![1]));
       await ana.waitForTimeout(2000);
     }
-    console.log(`limited to ${megabits} Mbps, stats said ${seen.join(", ")}`);
+    console.log(`limited to ${megabits} mbps, stats said ${seen.join(", ")}`);
     for (const speed of seen) {
       expect(Math.abs(speed - megabits) / megabits).toBeLessThanOrEqual(0.2);
     }
