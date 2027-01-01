@@ -24,6 +24,8 @@ with Chrome for Testing 160, Firefox 162 and WebKit 27.2, the versions that come
   were compared, and a film played for a guest at a simulated 250 ms with 1% of packets lost.
 - **Faster checks and HEVC in Firefox deployed on 2026-12-31**, version `2ad65dfd`. On the live site the files were compared,
   and three tests passed: a guest at a simulated 250 ms, a Firefox guest, and an HEVC film playing on in Firefox.
+- **The fix for skips that never ended, the second security review and the second design review deployed on 2026-12-31**,
+  version `65dd1d61`. On the live site the files were compared, and nine tests of what changed passed.
 
 ## Joining and encryption
 
